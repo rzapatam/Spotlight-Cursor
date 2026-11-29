@@ -43,12 +43,15 @@
                                         <ui:TextBlock Text="Resaltador de cursor activo" FontTypography="BodyStrong"/>
                                         <ui:TextBlock Text="Activa o pausa el efecto visual en pantalla (Ctrl + Alt + H)" FontTypography="Caption" Opacity="0.72"/>
                                     </StackPanel>
-                                    <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEnabled}"/>
+                                    <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEnabled, Mode=TwoWay}"/>
                                 </Grid>
                             </ui:Card>
 
-                            <ui:TextBlock Text="Perfiles rápidos" FontTypography="BodyStrong" Margin="0,0,0,6"/>
-                            <ItemsControl ItemsSource="{Binding Presets}" Margin="0,0,0,14">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <ui:TextBlock Text="Perfiles rápidos" FontTypography="BodyStrong" VerticalAlignment="Center"/>
+                                <ui:TextBlock Text="— cada perfil recuerda automáticamente tus cambios" FontTypography="Caption" Opacity="0.72" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <ItemsControl ItemsSource="{Binding ProfileOptions}" Margin="0,0,0,14">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <WrapPanel/>
@@ -58,7 +61,7 @@
                                     <DataTemplate>
                                         <ui:Button Content="{Binding Name}"
                                                    ToolTip="{Binding Description}"
-                                                   Appearance="Secondary"
+                                                   Appearance="{Binding Appearance}"
                                                    Margin="0,0,8,8"
                                                    Command="{Binding DataContext.ApplyPresetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                    CommandParameter="{Binding Name}"/>
@@ -74,17 +77,17 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <ui:TextBlock Text="Modo visual" FontTypography="BodyStrong" Margin="0,0,0,6"/>
-                                    <ComboBox ItemsSource="{Binding ModeOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding Mode}"/>
+                                    <ComboBox ItemsSource="{Binding ModeOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding Mode, Mode=TwoWay}"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <ui:TextBlock Text="Forma" FontTypography="BodyStrong" Margin="0,0,0,6"/>
-                                    <ComboBox ItemsSource="{Binding ShapeOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding Shape}"/>
+                                    <ComboBox ItemsSource="{Binding ShapeOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding Shape, Mode=TwoWay}"/>
                                 </StackPanel>
                             </Grid>
 
                             <ui:TextBlock Text="Color principal" FontTypography="BodyStrong" Margin="0,0,0,6"/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                                <ItemsControl ItemsSource="{Binding QuickPalette}">
+                                <ItemsControl ItemsSource="{Binding QuickPalette}" Margin="0,0,10,0">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <StackPanel Orientation="Horizontal"/>
@@ -106,8 +109,7 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <Border Width="22" Height="22" CornerRadius="11" Margin="8,0,0,0" Background="{Binding PrimaryColorHex}" BorderBrush="#66FFFFFF" BorderThickness="1"/>
-                                <ui:TextBox Width="105" Margin="6,0,0,0" Text="{Binding PrimaryColorHex, UpdateSourceTrigger=LostFocus}" ToolTip="Código Hex (#RRGGBB) — presiona Tab o haz clic fuera para aplicar"/>
+                                <local:ColorHexBox ColorHex="{Binding PrimaryColorHex, Mode=TwoWay}"/>
                             </StackPanel>
 
                             <Grid Margin="0,0,0,10">
@@ -117,7 +119,7 @@
                                     <ColumnDefinition Width="52"/>
                                 </Grid.ColumnDefinitions>
                                 <ui:TextBlock Text="Tamaño (radio)" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" Minimum="14" Maximum="180" Value="{Binding Radius}" VerticalAlignment="Center"/>
+                                <Slider Grid.Column="1" Minimum="14" Maximum="180" Value="{Binding Radius, Mode=TwoWay}" VerticalAlignment="Center"/>
                                 <ui:TextBlock Grid.Column="2" Text="{Binding Radius, StringFormat={}{0:F0} px}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                             </Grid>
 
@@ -128,7 +130,7 @@
                                     <ColumnDefinition Width="52"/>
                                 </Grid.ColumnDefinitions>
                                 <ui:TextBlock Text="Transparencia" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" Minimum="0.08" Maximum="0.95" TickFrequency="0.05" Value="{Binding Opacity}" VerticalAlignment="Center"/>
+                                <Slider Grid.Column="1" Minimum="0.08" Maximum="0.95" TickFrequency="0.05" Value="{Binding Opacity, Mode=TwoWay}" VerticalAlignment="Center"/>
                                 <ui:TextBlock Grid.Column="2" Text="{Binding Opacity, StringFormat={}{0:P0}}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                             </Grid>
 
@@ -139,7 +141,7 @@
                                     <ColumnDefinition Width="52"/>
                                 </Grid.ColumnDefinitions>
                                 <ui:TextBlock Text="Grosor del borde" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" Minimum="1" Maximum="12" Value="{Binding BorderThickness}" VerticalAlignment="Center"/>
+                                <Slider Grid.Column="1" Minimum="1" Maximum="12" Value="{Binding BorderThickness, Mode=TwoWay}" VerticalAlignment="Center"/>
                                 <ui:TextBlock Grid.Column="2" Text="{Binding BorderThickness, StringFormat={}{0:F1} px}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                             </Grid>
 
@@ -150,15 +152,14 @@
                                     <ColumnDefinition Width="52"/>
                                 </Grid.ColumnDefinitions>
                                 <ui:TextBlock Text="Oscuridad Spotlight" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" Minimum="0.15" Maximum="0.90" Value="{Binding SpotlightBackdropOpacity}" VerticalAlignment="Center"/>
+                                <Slider Grid.Column="1" Minimum="0.15" Maximum="0.90" Value="{Binding SpotlightBackdropOpacity, Mode=TwoWay}" VerticalAlignment="Center"/>
                                 <ui:TextBlock Grid.Column="2" Text="{Binding SpotlightBackdropOpacity, StringFormat={}{0:P0}}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                             </Grid>
 
                             <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                <CheckBox Content="Mostrar borde exterior" IsChecked="{Binding ShowBorder}" Margin="0,0,14,0" VerticalAlignment="Center"/>
-                                <Border Width="18" Height="18" CornerRadius="9" Margin="0,0,6,0" Background="{Binding BorderColorHex}" BorderBrush="#66FFFFFF" BorderThickness="1" VerticalAlignment="Center"/>
-                                <ui:TextBox Width="92" Margin="0,0,16,0" Text="{Binding BorderColorHex, UpdateSourceTrigger=LostFocus}" ToolTip="Color del borde (#RRGGBB)"/>
-                                <CheckBox Content="Cruz / Mira guía" IsChecked="{Binding ShowCrosshair}" VerticalAlignment="Center"/>
+                                <CheckBox Content="Mostrar borde exterior" IsChecked="{Binding ShowBorder, Mode=TwoWay}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                <local:ColorHexBox ColorHex="{Binding BorderColorHex, Mode=TwoWay}" Margin="0,0,16,0"/>
+                                <CheckBox Content="Cruz / Mira guía" IsChecked="{Binding ShowCrosshair, Mode=TwoWay}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
@@ -170,7 +171,7 @@
                             <ui:TextBlock Text="Animación al hacer clic" FontTypography="BodyStrong" Margin="0,0,0,6"/>
                             <ui:Card Padding="12" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <CheckBox Content="Mostrar ondas expansivas al hacer clic" IsChecked="{Binding EnableClickRipples}" Margin="0,0,0,10"/>
+                                    <CheckBox Content="Mostrar ondas expansivas al hacer clic" IsChecked="{Binding EnableClickRipples, Mode=TwoWay}" Margin="0,0,0,10"/>
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -179,11 +180,11 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
                                             <ui:TextBlock Text="Color clic izquierdo" FontTypography="Caption" Margin="0,0,0,4"/>
-                                            <ui:TextBox Text="{Binding LeftClickColorHex, UpdateSourceTrigger=LostFocus}"/>
+                                            <local:ColorHexBox ColorHex="{Binding LeftClickColorHex, Mode=TwoWay}"/>
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
                                             <ui:TextBlock Text="Color clic derecho" FontTypography="Caption" Margin="0,0,0,4"/>
-                                            <ui:TextBox Text="{Binding RightClickColorHex, UpdateSourceTrigger=LostFocus}"/>
+                                            <local:ColorHexBox ColorHex="{Binding RightClickColorHex, Mode=TwoWay}"/>
                                         </StackPanel>
                                     </Grid>
                                     <Grid Margin="0,0,0,8">
@@ -193,7 +194,7 @@
                                             <ColumnDefinition Width="52"/>
                                         </Grid.ColumnDefinitions>
                                         <ui:TextBlock Text="Alcance onda" VerticalAlignment="Center"/>
-                                        <Slider Grid.Column="1" Minimum="24" Maximum="140" Value="{Binding ClickRippleMaxRadius}"/>
+                                        <Slider Grid.Column="1" Minimum="24" Maximum="140" Value="{Binding ClickRippleMaxRadius, Mode=TwoWay}"/>
                                         <ui:TextBlock Grid.Column="2" Text="{Binding ClickRippleMaxRadius, StringFormat={}{0:F0} px}" HorizontalAlignment="Right"/>
                                     </Grid>
                                 </StackPanel>
@@ -202,15 +203,15 @@
                             <ui:TextBlock Text="Pulso de llamado de atención" FontTypography="BodyStrong" Margin="0,0,0,6"/>
                             <ui:Card Padding="12" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <CheckBox Content="Activar pulso rápido tocando Ctrl dos veces" IsChecked="{Binding EnableDoubleCtrlPulse}" Margin="0,0,0,8"/>
+                                    <CheckBox Content="Activar pulso rápido tocando Ctrl dos veces" IsChecked="{Binding EnableDoubleCtrlPulse, Mode=TwoWay}" Margin="0,0,0,8"/>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="140"/>
-                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="140"/>
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
                                         <ui:TextBlock Text="Color del pulso" VerticalAlignment="Center"/>
-                                        <ui:TextBox Grid.Column="1" Text="{Binding PulseColorHex, UpdateSourceTrigger=LostFocus}"/>
+                                        <local:ColorHexBox Grid.Column="1" ColorHex="{Binding PulseColorHex, Mode=TwoWay}"/>
                                         <ui:Button Grid.Column="2" Content="Probar pulso ahora" HorizontalAlignment="Right" Appearance="Primary" Command="{Binding TriggerSamplePulseCommand}"/>
                                     </Grid>
                                 </StackPanel>
@@ -228,7 +229,7 @@
                                             <ui:TextBlock Text="Activar Lupa circular (Ctrl + Alt + Z)" FontTypography="BodyStrong"/>
                                             <ui:TextBlock Text="Amplía el área bajo el puntero con lente nativa sin bloquear clics" FontTypography="Caption" Opacity="0.72"/>
                                         </StackPanel>
-                                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding MagnifierEnabled}"/>
+                                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding MagnifierEnabled, Mode=TwoWay}"/>
                                     </Grid>
 
                                     <Grid Margin="0,0,0,8">
@@ -238,7 +239,7 @@
                                             <ColumnDefinition Width="52"/>
                                         </Grid.ColumnDefinitions>
                                         <ui:TextBlock Text="Factor de Zoom" VerticalAlignment="Center"/>
-                                        <Slider Grid.Column="1" Minimum="1.5" Maximum="4.0" TickFrequency="0.1" IsSnapToTickEnabled="True" Value="{Binding MagnifierZoom}"/>
+                                        <Slider Grid.Column="1" Minimum="1.5" Maximum="4.0" TickFrequency="0.1" IsSnapToTickEnabled="True" Value="{Binding MagnifierZoom, Mode=TwoWay}"/>
                                         <ui:TextBlock Grid.Column="2" Text="{Binding MagnifierZoom, StringFormat={}{0:F1}x}" HorizontalAlignment="Right"/>
                                     </Grid>
 
@@ -249,17 +250,17 @@
                                             <ColumnDefinition Width="52"/>
                                         </Grid.ColumnDefinitions>
                                         <ui:TextBlock Text="Diámetro lente" VerticalAlignment="Center"/>
-                                        <Slider Grid.Column="1" Minimum="160" Maximum="400" TickFrequency="10" IsSnapToTickEnabled="True" Value="{Binding MagnifierDiameterPx}"/>
+                                        <Slider Grid.Column="1" Minimum="160" Maximum="400" TickFrequency="10" IsSnapToTickEnabled="True" Value="{Binding MagnifierDiameterPx, Mode=TwoWay}"/>
                                         <ui:TextBlock Grid.Column="2" Text="{Binding MagnifierDiameterPx, StringFormat={}{0} px}" HorizontalAlignment="Right"/>
                                     </Grid>
 
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="140"/>
-                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="140"/>
                                         </Grid.ColumnDefinitions>
                                         <ui:TextBlock Text="Color del aro" VerticalAlignment="Center"/>
-                                        <ui:TextBox Grid.Column="1" Text="{Binding MagnifierRingColorHex, UpdateSourceTrigger=LostFocus}"/>
+                                        <local:ColorHexBox Grid.Column="1" ColorHex="{Binding MagnifierRingColorHex, Mode=TwoWay}"/>
                                     </Grid>
                                 </StackPanel>
                             </ui:Card>
@@ -287,7 +288,7 @@
                                         <ui:TextBlock Text="Activar Modo Ventana Compartida (Ctrl + Alt + W)" FontTypography="BodyStrong"/>
                                         <ui:TextBlock Text="Reemplaza flecha, mano e I-Beam del sistema con halo ARGB nítido" FontTypography="Caption" Opacity="0.72"/>
                                     </StackPanel>
-                                    <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding SingleWindowCursorEnabled}"/>
+                                    <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding SingleWindowCursorEnabled, Mode=TwoWay}"/>
                                 </Grid>
                             </ui:Card>
 
@@ -299,9 +300,9 @@
                                             <ColumnDefinition Width="140"/>
                                         </Grid.ColumnDefinitions>
                                         <ui:TextBlock Text="Tamaño del cursor (px)" VerticalAlignment="Center"/>
-                                        <ComboBox Grid.Column="1" ItemsSource="{Binding CursorSizes}" SelectedItem="{Binding SystemCursorSizePx}"/>
+                                        <ComboBox Grid.Column="1" ItemsSource="{Binding CursorSizes}" SelectedItem="{Binding SystemCursorSizePx, Mode=TwoWay}"/>
                                     </Grid>
-                                    <CheckBox Content="Sincronizar color y opacidad con Apariencia" IsChecked="{Binding SyncSystemCursorWithAppearance}" Margin="0,0,0,12"/>
+                                    <CheckBox Content="Sincronizar color y opacidad con Apariencia" IsChecked="{Binding SyncSystemCursorWithAppearance, Mode=TwoWay}" Margin="0,0,0,12"/>
                                     <ui:Button Content="Restaurar cursor original de Windows ahora"
                                                Appearance="Caution"
                                                Command="{Binding RestoreSystemCursorCommand}"/>
@@ -365,7 +366,7 @@
                                         <ui:TextBlock Text="Siguiente perfil rápido" VerticalAlignment="Center"/>
                                         <local:HotkeyBox Grid.Column="1" Binding="{Binding CyclePresetHotkey}"/>
                                     </Grid>
-                                    <CheckBox Content="La tecla Esc apaga Spotlight y Lupa rápidamente" IsChecked="{Binding EscapeClosesFocusModes}" Margin="0,4,0,0"/>
+                                    <CheckBox Content="La tecla Esc apaga Spotlight y Lupa rápidamente" IsChecked="{Binding EscapeClosesFocusModes, Mode=TwoWay}" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </ui:Card>
 
@@ -378,10 +379,10 @@
                                             <ColumnDefinition Width="160"/>
                                         </Grid.ColumnDefinitions>
                                         <ui:TextBlock Text="Tema de la ventana" VerticalAlignment="Center"/>
-                                        <ComboBox Grid.Column="1" ItemsSource="{Binding ThemeOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding Theme}"/>
+                                        <ComboBox Grid.Column="1" ItemsSource="{Binding ThemeOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding Theme, Mode=TwoWay}"/>
                                     </Grid>
-                                    <CheckBox Content="Iniciar automáticamente con Windows" IsChecked="{Binding StartWithWindows}" Margin="0,0,0,6"/>
-                                    <CheckBox Content="Iniciar minimizado en la bandeja del sistema" IsChecked="{Binding StartMinimizedToTray}" Margin="0,0,0,12"/>
+                                    <CheckBox Content="Iniciar automáticamente con Windows" IsChecked="{Binding StartWithWindows, Mode=TwoWay}" Margin="0,0,0,6"/>
+                                    <CheckBox Content="Iniciar minimizado en la bandeja del sistema" IsChecked="{Binding StartMinimizedToTray, Mode=TwoWay}" Margin="0,0,0,12"/>
                                     <ui:Button Content="Restablecer valores por defecto" Appearance="Secondary" Command="{Binding ResetDefaultsCommand}"/>
                                 </StackPanel>
                             </ui:Card>

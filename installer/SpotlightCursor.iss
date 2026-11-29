@@ -1,5 +1,5 @@
 #define MyAppName "Spotlight Cursor"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "Spotlight Cursor"
 #define MyAppExeName "SpotlightCursor.exe"
 #define PublishDir "..\publish\win-x64"

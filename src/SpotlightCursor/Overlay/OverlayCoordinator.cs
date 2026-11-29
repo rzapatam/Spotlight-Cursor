@@ -28,7 +28,7 @@ public sealed class OverlayCoordinator : IDisposable
     private bool _disposed;
 
     public event Action<HotkeyAction>? HotkeyInvoked;
-    public event Action? StateChangedByHotkey;
+    public event Action? EscapeDismissedFocusModes;
 
     public OverlayCoordinator(
         Dispatcher dispatcher,
@@ -190,23 +190,9 @@ public sealed class OverlayCoordinator : IDisposable
     {
         if (!_settings.EscapeClosesFocusModes) return;
 
-        bool changed = false;
-        if (_settings.Mode == HighlightMode.Spotlight && _settings.IsEnabled)
+        if ((_settings.Mode == HighlightMode.Spotlight && _settings.IsEnabled) || _settings.MagnifierEnabled)
         {
-            _settings.IsEnabled = false;
-            changed = true;
-        }
-        if (_settings.MagnifierEnabled)
-        {
-            _settings.MagnifierEnabled = false;
-            changed = true;
-        }
-
-        if (changed)
-        {
-            ApplyModeSideEffects();
-            RenderAll(force: true);
-            StateChangedByHotkey?.Invoke();
+            EscapeDismissedFocusModes?.Invoke();
         }
     }
 

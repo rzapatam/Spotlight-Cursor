@@ -45,6 +45,43 @@ public class SettingsServiceTests
     }
 
     [Fact]
+    public void ChangingModeDirectly_PreservesColorRadiusShapeAndOpacity()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "SpotlightCursorModeTests_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var svc = new SettingsService(tempDir);
+            var s = svc.Load();
+            s.PrimaryColorHex = "#A855F7";
+            s.Radius = 62;
+            s.Shape = HighlightShape.Square;
+            s.Opacity = 0.68;
+            s.Mode = HighlightMode.Spotlight;
+            PresetFactory.SaveCurrentIntoActiveProfile(s);
+            svc.Save(s);
+
+            AppSettings loaded = svc.Load();
+            loaded.Mode = HighlightMode.Halo;
+            PresetFactory.SaveCurrentIntoActiveProfile(loaded);
+            svc.Save(loaded);
+
+            AppSettings finalLoaded = svc.Load();
+            Assert.Equal(HighlightMode.Halo, finalLoaded.Mode);
+            Assert.Equal("#A855F7", finalLoaded.PrimaryColorHex);
+            Assert.Equal(62, finalLoaded.Radius);
+            Assert.Equal(HighlightShape.Square, finalLoaded.Shape);
+            Assert.Equal(0.68, finalLoaded.Opacity);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void Load_RecoversGracefullyFromCorruptJson()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "SpotlightCursorTests_" + Guid.NewGuid().ToString("N"));

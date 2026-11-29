@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using SpotlightCursor.Models;
 
 namespace SpotlightCursor.Services;
@@ -13,6 +14,8 @@ public sealed class SettingsService
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() }
     };
+
+    private readonly object _saveLock = new();
 
     public string SettingsDirectory { get; }
     public string SettingsFilePath { get; }
@@ -54,11 +57,27 @@ public sealed class SettingsService
     public void Save(AppSettings settings)
     {
         settings.ValidateAndClamp();
-        Directory.CreateDirectory(SettingsDirectory);
         string json = JsonSerializer.Serialize(settings, JsonOptions);
-        string tempPath = SettingsFilePath + ".tmp";
-        File.WriteAllText(tempPath, json);
-        File.Move(tempPath, SettingsFilePath, overwrite: true);
+
+        lock (_saveLock)
+        {
+            Directory.CreateDirectory(SettingsDirectory);
+            string tempPath = SettingsFilePath + ".tmp";
+
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    File.WriteAllText(tempPath, json);
+                    File.Move(tempPath, SettingsFilePath, overwrite: true);
+                    return;
+                }
+                catch (IOException) when (attempt < 2)
+                {
+                    Thread.Sleep(20);
+                }
+            }
+        }
     }
 
     public void SetCursorModifiedFlag(bool modified)

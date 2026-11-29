@@ -61,7 +61,7 @@ public partial class App : Application
         SetupIpcListener();
 
         _coordinator.HotkeyInvoked += action => _viewModel.HandleHotkeyAction(action);
-        _coordinator.StateChangedByHotkey += () => _viewModel.SyncFromCoordinatorSnapshot();
+        _coordinator.EscapeDismissedFocusModes += () => _viewModel.HandleEscapeFocusDismiss();
 
         _tray.OpenSettingsRequested += () => _mainWindow.BringToFront();
         _tray.ToggleEnabledRequested += () => _viewModel.HandleHotkeyAction(HotkeyAction.ToggleHighlight);
@@ -143,6 +143,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _viewModel?.FlushSave();
         _ipcSource?.Dispose();
         _tray?.Dispose();
         _coordinator?.Dispose();

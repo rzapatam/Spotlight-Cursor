@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows.Input;
 using SpotlightCursor.Services;
 
@@ -9,6 +10,7 @@ public sealed class AppSettings
     // Maestro y apariencia principal
     public bool IsEnabled { get; set; } = true;
     public HighlightMode Mode { get; set; } = HighlightMode.Halo;
+    public HighlightMode LastNonSpotlightMode { get; set; } = HighlightMode.Halo;
     public HighlightShape Shape { get; set; } = HighlightShape.Circle;
     public string PrimaryColorHex { get; set; } = "#FFD500";
     public string BorderColorHex { get; set; } = "#FFFFFF";
@@ -54,9 +56,20 @@ public sealed class AppSettings
     public bool StartMinimizedToTray { get; set; } = false;
     public string ActivePresetName { get; set; } = "Presentación";
 
+    // Perfiles guardados por el usuario (conservan sus personalizaciones)
+    public Dictionary<string, VisualProfile> SavedProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     public void ValidateAndClamp()
     {
         if (!Enum.IsDefined(Mode)) Mode = HighlightMode.Halo;
+        if (!Enum.IsDefined(LastNonSpotlightMode) || LastNonSpotlightMode == HighlightMode.Spotlight)
+        {
+            LastNonSpotlightMode = HighlightMode.Halo;
+        }
+        if (Mode != HighlightMode.Spotlight)
+        {
+            LastNonSpotlightMode = Mode;
+        }
         if (!Enum.IsDefined(Shape)) Shape = HighlightShape.Circle;
         if (!Enum.IsDefined(Theme)) Theme = AppThemeMode.System;
 
@@ -93,49 +106,94 @@ public sealed class AppSettings
         ToggleSingleWindowHotkey ??= new HotkeyBinding(ModifierKeys.Control | ModifierKeys.Alt, Key.W);
         CyclePresetHotkey ??= new HotkeyBinding(ModifierKeys.Control | ModifierKeys.Alt, Key.C);
 
-        if (string.IsNullOrWhiteSpace(ActivePresetName))
+        // Rebuild SavedProfiles with case-insensitive comparer (System.Text.Json creates ordinal dictionary).
+        var normalized = new Dictionary<string, VisualProfile>(StringComparer.OrdinalIgnoreCase);
+        if (SavedProfiles is not null)
         {
-            ActivePresetName = "Personalizado";
+            foreach (var kvp in SavedProfiles)
+            {
+                if (string.IsNullOrWhiteSpace(kvp.Key) || kvp.Value is null) continue;
+                kvp.Value.Name = kvp.Key;
+                kvp.Value.ValidateAndClamp();
+                normalized[kvp.Key] = kvp.Value;
+            }
+        }
+        SavedProfiles = normalized;
+
+        PresetFactory.EnsureDefaultProfiles(this);
+
+        if (string.IsNullOrWhiteSpace(ActivePresetName) || !SavedProfiles.ContainsKey(ActivePresetName))
+        {
+            ActivePresetName = InferProfileName();
+            PresetFactory.SaveCurrentIntoActiveProfile(this);
+        }
+        else
+        {
+            // Keep ActivePresetName canonical casing from SavedProfiles.
+            ActivePresetName = SavedProfiles[ActivePresetName].Name;
         }
     }
 
-    public AppSettings Clone() => new()
+    private string InferProfileName()
     {
-        IsEnabled = IsEnabled,
-        Mode = Mode,
-        Shape = Shape,
-        PrimaryColorHex = PrimaryColorHex,
-        BorderColorHex = BorderColorHex,
-        Radius = Radius,
-        Opacity = Opacity,
-        BorderThickness = BorderThickness,
-        ShowBorder = ShowBorder,
-        ShowCrosshair = ShowCrosshair,
-        SpotlightBackdropOpacity = SpotlightBackdropOpacity,
-        EnableClickRipples = EnableClickRipples,
-        LeftClickColorHex = LeftClickColorHex,
-        RightClickColorHex = RightClickColorHex,
-        ClickRippleMaxRadius = ClickRippleMaxRadius,
-        ClickRippleDurationMs = ClickRippleDurationMs,
-        EnableDoubleCtrlPulse = EnableDoubleCtrlPulse,
-        PulseColorHex = PulseColorHex,
-        MagnifierEnabled = MagnifierEnabled,
-        MagnifierZoom = MagnifierZoom,
-        MagnifierDiameterPx = MagnifierDiameterPx,
-        MagnifierRingColorHex = MagnifierRingColorHex,
-        SingleWindowCursorEnabled = SingleWindowCursorEnabled,
-        SystemCursorSizePx = SystemCursorSizePx,
-        SyncSystemCursorWithAppearance = SyncSystemCursorWithAppearance,
-        ToggleHighlightHotkey = ToggleHighlightHotkey.Clone(),
-        ToggleSpotlightHotkey = ToggleSpotlightHotkey.Clone(),
-        ToggleMagnifierHotkey = ToggleMagnifierHotkey.Clone(),
-        TriggerPulseHotkey = TriggerPulseHotkey.Clone(),
-        ToggleSingleWindowHotkey = ToggleSingleWindowHotkey.Clone(),
-        CyclePresetHotkey = CyclePresetHotkey.Clone(),
-        EscapeClosesFocusModes = EscapeClosesFocusModes,
-        Theme = Theme,
-        StartWithWindows = StartWithWindows,
-        StartMinimizedToTray = StartMinimizedToTray,
-        ActivePresetName = ActivePresetName
-    };
+        if (SingleWindowCursorEnabled) return "Ventana Compartida";
+        return Mode switch
+        {
+            HighlightMode.Spotlight => "Spotlight Oscuro",
+            HighlightMode.Ring => "Anillo Excel / Código",
+            HighlightMode.Laser => "Láser",
+            _ => "Presentación"
+        };
+    }
+
+    public AppSettings Clone()
+    {
+        var clonedProfiles = new Dictionary<string, VisualProfile>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kvp in SavedProfiles)
+        {
+            clonedProfiles[kvp.Key] = kvp.Value.Clone();
+        }
+
+        return new AppSettings
+        {
+            IsEnabled = IsEnabled,
+            Mode = Mode,
+            LastNonSpotlightMode = LastNonSpotlightMode,
+            Shape = Shape,
+            PrimaryColorHex = PrimaryColorHex,
+            BorderColorHex = BorderColorHex,
+            Radius = Radius,
+            Opacity = Opacity,
+            BorderThickness = BorderThickness,
+            ShowBorder = ShowBorder,
+            ShowCrosshair = ShowCrosshair,
+            SpotlightBackdropOpacity = SpotlightBackdropOpacity,
+            EnableClickRipples = EnableClickRipples,
+            LeftClickColorHex = LeftClickColorHex,
+            RightClickColorHex = RightClickColorHex,
+            ClickRippleMaxRadius = ClickRippleMaxRadius,
+            ClickRippleDurationMs = ClickRippleDurationMs,
+            EnableDoubleCtrlPulse = EnableDoubleCtrlPulse,
+            PulseColorHex = PulseColorHex,
+            MagnifierEnabled = MagnifierEnabled,
+            MagnifierZoom = MagnifierZoom,
+            MagnifierDiameterPx = MagnifierDiameterPx,
+            MagnifierRingColorHex = MagnifierRingColorHex,
+            SingleWindowCursorEnabled = SingleWindowCursorEnabled,
+            SystemCursorSizePx = SystemCursorSizePx,
+            SyncSystemCursorWithAppearance = SyncSystemCursorWithAppearance,
+            ToggleHighlightHotkey = ToggleHighlightHotkey.Clone(),
+            ToggleSpotlightHotkey = ToggleSpotlightHotkey.Clone(),
+            ToggleMagnifierHotkey = ToggleMagnifierHotkey.Clone(),
+            TriggerPulseHotkey = TriggerPulseHotkey.Clone(),
+            ToggleSingleWindowHotkey = ToggleSingleWindowHotkey.Clone(),
+            CyclePresetHotkey = CyclePresetHotkey.Clone(),
+            EscapeClosesFocusModes = EscapeClosesFocusModes,
+            Theme = Theme,
+            StartWithWindows = StartWithWindows,
+            StartMinimizedToTray = StartMinimizedToTray,
+            ActivePresetName = ActivePresetName,
+            SavedProfiles = clonedProfiles
+        };
+    }
 }

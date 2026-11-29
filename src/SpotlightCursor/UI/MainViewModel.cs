@@ -1,24 +1,57 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpotlightCursor.Models;
 using SpotlightCursor.Overlay;
 using SpotlightCursor.Services;
 using Wpf.Ui.Appearance;
+using Wpf.Ui.Controls;
 
 namespace SpotlightCursor.UI;
 
 public sealed record EnumDisplayOption<T>(T Value, string Label);
+
+public sealed class ProfileOptionViewModel : ObservableObject
+{
+    private bool _isActive;
+
+    public string Name { get; }
+    public string Description { get; }
+
+    public bool IsActive
+    {
+        get => _isActive;
+        set
+        {
+            if (SetProperty(ref _isActive, value))
+            {
+                OnPropertyChanged(nameof(Appearance));
+            }
+        }
+    }
+
+    public ControlAppearance Appearance => IsActive ? ControlAppearance.Primary : ControlAppearance.Secondary;
+
+    public ProfileOptionViewModel(string name, string description, bool isActive)
+    {
+        Name = name;
+        Description = description;
+        _isActive = isActive;
+    }
+}
 
 public sealed class MainViewModel : ObservableObject
 {
     private readonly SettingsService _settingsService;
     private readonly OverlayCoordinator _coordinator;
     private readonly TrayIconManager _tray;
+    private readonly DispatcherTimer _saveDebounceTimer;
     private AppSettings _settings;
     private bool _suppressApply;
+    private bool _hasPendingSave;
+    private bool _preSpotlightEnabled = true;
 
     public event Action<AppSettings>? SettingsUpdated;
 
@@ -29,17 +62,32 @@ public sealed class MainViewModel : ObservableObject
         TrayIconManager tray)
     {
         _settings = initialSettings.Clone();
+        _settings.ValidateAndClamp();
         _settingsService = settingsService;
         _coordinator = coordinator;
         _tray = tray;
+
+        _saveDebounceTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(150)
+        };
+        _saveDebounceTimer.Tick += (_, _) => FlushSave();
+
+        var profiles = new List<ProfileOptionViewModel>(PresetFactory.Presets.Count);
+        foreach (var preset in PresetFactory.Presets)
+        {
+            bool active = string.Equals(preset.Name, _settings.ActivePresetName, StringComparison.OrdinalIgnoreCase);
+            profiles.Add(new ProfileOptionViewModel(preset.Name, preset.Description, active));
+        }
+        ProfileOptions = profiles;
 
         ApplyPresetCommand = new RelayCommand<string>(name =>
         {
             if (string.IsNullOrWhiteSpace(name)) return;
             _suppressApply = true;
-            PresetFactory.ApplyPreset(_settings, name);
+            PresetFactory.SwitchProfile(_settings, name);
             _suppressApply = false;
-            ApplyAndPersist(markCustomPreset: false);
+            ApplyAndPersist(saveVisualProfile: false, immediateSave: true);
             NotifyAllProperties();
         });
 
@@ -57,23 +105,26 @@ public sealed class MainViewModel : ObservableObject
             _suppressApply = true;
             _settings.SingleWindowCursorEnabled = false;
             _suppressApply = false;
-            ApplyAndPersist(markCustomPreset: false);
+            ApplyAndPersist(saveVisualProfile: true, immediateSave: true);
             OnPropertyChanged(nameof(SingleWindowCursorEnabled));
         });
 
         ResetDefaultsCommand = new RelayCommand(() =>
         {
             _suppressApply = true;
-            _settings = new AppSettings();
+            var preservedTheme = _settings.Theme;
+            _settings = new AppSettings { Theme = preservedTheme };
+            PresetFactory.ResetAllProfilesToDefaults(_settings);
             _settings.ValidateAndClamp();
             StartupService.SetEnabled(_settings.StartWithWindows);
             _suppressApply = false;
             ApplyTheme(_settings.Theme);
-            ApplyAndPersist(markCustomPreset: false);
+            ApplyAndPersist(saveVisualProfile: false, immediateSave: true);
             NotifyAllProperties();
         });
 
         ApplyTheme(_settings.Theme);
+        UpdateActiveProfileIndicators();
     }
 
     public IRelayCommand<string> ApplyPresetCommand { get; }
@@ -87,7 +138,7 @@ public sealed class MainViewModel : ObservableObject
         "#FFD500", "#FF4D4F", "#00D4FF", "#22C55E", "#A855F7", "#FF6D00", "#FFFFFF"
     };
 
-    public IReadOnlyList<PresetDefinition> Presets => PresetFactory.Presets;
+    public IReadOnlyList<ProfileOptionViewModel> ProfileOptions { get; }
     public IReadOnlyList<int> CursorSizes { get; } = new[] { 48, 64, 80, 96 };
 
     public IReadOnlyList<EnumDisplayOption<HighlightMode>> ModeOptions { get; } = new[]
@@ -117,7 +168,7 @@ public sealed class MainViewModel : ObservableObject
     public bool IsEnabled
     {
         get => _settings.IsEnabled;
-        set { if (SetSetting(() => _settings.IsEnabled = value, false)) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.IsEnabled = value, true)) OnPropertyChanged(); }
     }
 
     public HighlightMode Mode
@@ -125,7 +176,14 @@ public sealed class MainViewModel : ObservableObject
         get => _settings.Mode;
         set
         {
-            if (SetSetting(() => _settings.Mode = value))
+            if (SetSetting(() =>
+            {
+                _settings.Mode = value;
+                if (value != HighlightMode.Spotlight)
+                {
+                    _settings.LastNonSpotlightMode = value;
+                }
+            }, true))
             {
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(IsSpotlightMode));
@@ -138,61 +196,61 @@ public sealed class MainViewModel : ObservableObject
     public HighlightShape Shape
     {
         get => _settings.Shape;
-        set { if (SetSetting(() => _settings.Shape = value)) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.Shape = value, true)) OnPropertyChanged(); }
     }
 
     public string PrimaryColorHex
     {
         get => _settings.PrimaryColorHex;
-        set { if (SetSetting(() => _settings.PrimaryColorHex = ColorHelper.NormalizeHex(value, _settings.PrimaryColorHex))) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.PrimaryColorHex = ColorHelper.NormalizeHex(value, _settings.PrimaryColorHex), true)) OnPropertyChanged(); }
     }
 
     public string BorderColorHex
     {
         get => _settings.BorderColorHex;
-        set { if (SetSetting(() => _settings.BorderColorHex = ColorHelper.NormalizeHex(value, _settings.BorderColorHex))) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.BorderColorHex = ColorHelper.NormalizeHex(value, _settings.BorderColorHex), true)) OnPropertyChanged(); }
     }
 
     public double Radius
     {
         get => _settings.Radius;
-        set { if (SetSetting(() => _settings.Radius = value)) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.Radius = value, true)) OnPropertyChanged(); }
     }
 
     public double Opacity
     {
         get => _settings.Opacity;
-        set { if (SetSetting(() => _settings.Opacity = value)) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.Opacity = value, true)) OnPropertyChanged(); }
     }
 
     public double BorderThickness
     {
         get => _settings.BorderThickness;
-        set { if (SetSetting(() => _settings.BorderThickness = value)) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.BorderThickness = value, true)) OnPropertyChanged(); }
     }
 
     public bool ShowBorder
     {
         get => _settings.ShowBorder;
-        set { if (SetSetting(() => _settings.ShowBorder = value)) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.ShowBorder = value, true)) OnPropertyChanged(); }
     }
 
     public bool ShowCrosshair
     {
         get => _settings.ShowCrosshair;
-        set { if (SetSetting(() => _settings.ShowCrosshair = value)) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.ShowCrosshair = value, true)) OnPropertyChanged(); }
     }
 
     public double SpotlightBackdropOpacity
     {
         get => _settings.SpotlightBackdropOpacity;
-        set { if (SetSetting(() => _settings.SpotlightBackdropOpacity = value)) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.SpotlightBackdropOpacity = value, true)) OnPropertyChanged(); }
     }
 
     public bool EnableClickRipples
     {
         get => _settings.EnableClickRipples;
-        set { if (SetSetting(() => _settings.EnableClickRipples = value, false)) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.EnableClickRipples = value, true)) OnPropertyChanged(); }
     }
 
     public string LeftClickColorHex
@@ -258,19 +316,19 @@ public sealed class MainViewModel : ObservableObject
     public bool SingleWindowCursorEnabled
     {
         get => _settings.SingleWindowCursorEnabled;
-        set { if (SetSetting(() => _settings.SingleWindowCursorEnabled = value, false)) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.SingleWindowCursorEnabled = value, true)) OnPropertyChanged(); }
     }
 
     public int SystemCursorSizePx
     {
         get => _settings.SystemCursorSizePx;
-        set { if (SetSetting(() => _settings.SystemCursorSizePx = value, false)) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.SystemCursorSizePx = value, true)) OnPropertyChanged(); }
     }
 
     public bool SyncSystemCursorWithAppearance
     {
         get => _settings.SyncSystemCursorWithAppearance;
-        set { if (SetSetting(() => _settings.SyncSystemCursorWithAppearance = value, false)) OnPropertyChanged(); }
+        set { if (SetSetting(() => _settings.SyncSystemCursorWithAppearance = value, true)) OnPropertyChanged(); }
     }
 
     public HotkeyBinding ToggleHighlightHotkey
@@ -355,75 +413,148 @@ public sealed class MainViewModel : ObservableObject
         {
             case HotkeyAction.ToggleHighlight:
                 IsEnabled = !IsEnabled;
+                FlushSave();
                 break;
             case HotkeyAction.ToggleSpotlight:
-                if (IsEnabled && Mode == HighlightMode.Spotlight)
-                {
-                    IsEnabled = false;
-                }
-                else
-                {
-                    _suppressApply = true;
-                    _settings.IsEnabled = true;
-                    _settings.Mode = HighlightMode.Spotlight;
-                    _suppressApply = false;
-                    ApplyAndPersist(markCustomPreset: true);
-                    NotifyAllProperties();
-                }
+                ToggleSpotlightMode(saveImmediately: true);
                 break;
             case HotkeyAction.ToggleMagnifier:
                 MagnifierEnabled = !MagnifierEnabled;
+                FlushSave();
                 break;
             case HotkeyAction.TriggerPulse:
                 _coordinator.TriggerAttentionPulse();
                 break;
             case HotkeyAction.ToggleSingleWindow:
                 SingleWindowCursorEnabled = !SingleWindowCursorEnabled;
+                FlushSave();
                 break;
             case HotkeyAction.CyclePreset:
                 _suppressApply = true;
                 PresetFactory.CycleNext(_settings);
                 _suppressApply = false;
-                ApplyAndPersist(markCustomPreset: false);
+                ApplyAndPersist(saveVisualProfile: false, immediateSave: true);
                 NotifyAllProperties();
                 break;
         }
     }
 
-    public void SyncFromCoordinatorSnapshot()
+    public void HandleEscapeFocusDismiss()
     {
-        var snap = _coordinator.CurrentSettingsSnapshot();
+        if (!_settings.EscapeClosesFocusModes) return;
+
+        bool changed = false;
         _suppressApply = true;
-        _settings = snap;
+
+        if (_settings.MagnifierEnabled)
+        {
+            _settings.MagnifierEnabled = false;
+            changed = true;
+        }
+
+        if (_settings.Mode == HighlightMode.Spotlight && _settings.IsEnabled)
+        {
+            if (string.Equals(_settings.ActivePresetName, "Spotlight Oscuro", StringComparison.OrdinalIgnoreCase))
+            {
+                _settings.IsEnabled = false;
+            }
+            else
+            {
+                _settings.Mode = _settings.LastNonSpotlightMode;
+                _settings.IsEnabled = _preSpotlightEnabled;
+            }
+            changed = true;
+        }
+
         _suppressApply = false;
+        if (changed)
+        {
+            ApplyAndPersist(saveVisualProfile: true, immediateSave: true);
+            NotifyAllProperties();
+        }
+    }
+
+    public void FlushSave()
+    {
+        _saveDebounceTimer.Stop();
+        if (!_hasPendingSave) return;
+        _hasPendingSave = false;
         _settingsService.Save(_settings);
-        _tray.UpdateState(_settings);
-        SettingsUpdated?.Invoke(_settings);
+    }
+
+    private void ToggleSpotlightMode(bool saveImmediately)
+    {
+        _suppressApply = true;
+        if (_settings.IsEnabled && _settings.Mode == HighlightMode.Spotlight)
+        {
+            if (string.Equals(_settings.ActivePresetName, "Spotlight Oscuro", StringComparison.OrdinalIgnoreCase))
+            {
+                _settings.IsEnabled = false;
+            }
+            else
+            {
+                _settings.Mode = _settings.LastNonSpotlightMode;
+                _settings.IsEnabled = _preSpotlightEnabled;
+            }
+        }
+        else
+        {
+            _preSpotlightEnabled = _settings.IsEnabled;
+            if (_settings.Mode != HighlightMode.Spotlight)
+            {
+                _settings.LastNonSpotlightMode = _settings.Mode;
+            }
+            _settings.Mode = HighlightMode.Spotlight;
+            _settings.IsEnabled = true;
+        }
+        _suppressApply = false;
+
+        ApplyAndPersist(saveVisualProfile: true, immediateSave: saveImmediately);
         NotifyAllProperties();
     }
 
-    private bool SetSetting(Action mutate, bool markCustomPreset = true)
+    private bool SetSetting(Action mutate, bool saveVisualProfile)
     {
         mutate();
         if (!_suppressApply)
         {
-            ApplyAndPersist(markCustomPreset);
+            ApplyAndPersist(saveVisualProfile, immediateSave: false);
         }
         return true;
     }
 
-    private void ApplyAndPersist(bool markCustomPreset)
+    private void ApplyAndPersist(bool saveVisualProfile, bool immediateSave)
     {
-        if (markCustomPreset)
+        if (saveVisualProfile)
         {
-            _settings.ActivePresetName = "Personalizado";
+            PresetFactory.SaveCurrentIntoActiveProfile(_settings);
         }
+
         _settings.ValidateAndClamp();
-        _settingsService.Save(_settings);
         _coordinator.UpdateSettings(_settings);
         _tray.UpdateState(_settings);
         SettingsUpdated?.Invoke(_settings);
+        UpdateActiveProfileIndicators();
         OnPropertyChanged(nameof(ActivePresetName));
+
+        _hasPendingSave = true;
+        if (immediateSave)
+        {
+            FlushSave();
+        }
+        else
+        {
+            _saveDebounceTimer.Stop();
+            _saveDebounceTimer.Start();
+        }
+    }
+
+    private void UpdateActiveProfileIndicators()
+    {
+        foreach (var opt in ProfileOptions)
+        {
+            opt.IsActive = string.Equals(opt.Name, _settings.ActivePresetName, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     private void NotifyAllProperties()
@@ -433,19 +564,13 @@ public sealed class MainViewModel : ObservableObject
 
     private static void ApplyTheme(AppThemeMode mode)
     {
-        var target = mode switch
-        {
-            AppThemeMode.Dark => ApplicationTheme.Dark,
-            AppThemeMode.Light => ApplicationTheme.Light,
-            _ => ApplicationTheme.Dark
-        };
         if (mode == AppThemeMode.System)
         {
             ApplicationThemeManager.ApplySystemTheme();
+            return;
         }
-        else
-        {
-            ApplicationThemeManager.Apply(target);
-        }
+
+        var target = mode == AppThemeMode.Light ? ApplicationTheme.Light : ApplicationTheme.Dark;
+        ApplicationThemeManager.Apply(target);
     }
 }

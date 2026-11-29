@@ -52,7 +52,7 @@ try {
     Write-Host "=== 5. Creando paquete portable ZIP ===" -ForegroundColor Cyan
     $distDir = Join-Path $root "dist"
     if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir -Force | Out-Null }
-    $zipPath = Join-Path $distDir "SpotlightCursor_1.0.0_Portable_win-x64.zip"
+    $zipPath = Join-Path $distDir "SpotlightCursor_1.0.1_Portable_win-x64.zip"
     if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
     Compress-Archive -Path "$publishDir\*" -DestinationPath $zipPath -CompressionLevel Optimal
 

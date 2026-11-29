@@ -100,18 +100,56 @@ public static class PresetFactory
             })
     };
 
-    public static void ApplyPreset(AppSettings settings, string presetName)
+    public static void EnsureDefaultProfiles(AppSettings settings)
     {
         foreach (var preset in Presets)
         {
-            if (string.Equals(preset.Name, presetName, StringComparison.OrdinalIgnoreCase))
+            if (!settings.SavedProfiles.ContainsKey(preset.Name))
             {
-                preset.ApplyVisuals(settings);
-                settings.ActivePresetName = preset.Name;
-                settings.ValidateAndClamp();
-                return;
+                settings.SavedProfiles[preset.Name] = CreateDefaultProfile(preset);
             }
         }
+    }
+
+    public static void SaveCurrentIntoActiveProfile(AppSettings settings)
+    {
+        if (string.IsNullOrWhiteSpace(settings.ActivePresetName)) return;
+        settings.SavedProfiles[settings.ActivePresetName] = VisualProfile.CaptureFrom(settings.ActivePresetName, settings);
+    }
+
+    public static void SwitchProfile(AppSettings settings, string targetProfileName)
+    {
+        EnsureDefaultProfiles(settings);
+
+        if (!settings.SavedProfiles.TryGetValue(targetProfileName, out var targetProfile))
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(settings.ActivePresetName) &&
+            !string.Equals(settings.ActivePresetName, targetProfile.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            SaveCurrentIntoActiveProfile(settings);
+        }
+
+        targetProfile.ApplyTo(settings);
+        settings.ActivePresetName = targetProfile.Name;
+        if (settings.Mode != HighlightMode.Spotlight)
+        {
+            settings.LastNonSpotlightMode = settings.Mode;
+        }
+    }
+
+    public static void ResetAllProfilesToDefaults(AppSettings settings)
+    {
+        settings.SavedProfiles.Clear();
+        EnsureDefaultProfiles(settings);
+        if (settings.SavedProfiles.TryGetValue("Presentación", out var def))
+        {
+            def.ApplyTo(settings);
+            settings.ActivePresetName = def.Name;
+        }
+        settings.LastNonSpotlightMode = HighlightMode.Halo;
     }
 
     public static string CycleNext(AppSettings settings)
@@ -127,10 +165,15 @@ public static class PresetFactory
         }
 
         int nextIndex = (currentIndex + 1) % Presets.Count;
-        var next = Presets[nextIndex];
-        next.ApplyVisuals(settings);
-        settings.ActivePresetName = next.Name;
-        settings.ValidateAndClamp();
-        return next.Name;
+        string nextName = Presets[nextIndex].Name;
+        SwitchProfile(settings, nextName);
+        return nextName;
+    }
+
+    private static VisualProfile CreateDefaultProfile(PresetDefinition preset)
+    {
+        var temp = new AppSettings();
+        preset.ApplyVisuals(temp);
+        return VisualProfile.CaptureFrom(preset.Name, temp);
     }
 }
