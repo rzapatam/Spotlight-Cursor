@@ -1,0 +1,23 @@
+<UserControl x:Class="SpotlightCursor.UI.HotkeyBox"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <ui:TextBox x:Name="KeyInputBox"
+                    IsReadOnly="True"
+                    Cursor="Hand"
+                    ToolTip="Haz clic aquí y presiona una combinación con Ctrl/Alt/Shift + tecla"
+                    PreviewKeyDown="KeyInputBox_PreviewKeyDown"
+                    GotFocus="KeyInputBox_GotFocus"
+                    LostFocus="KeyInputBox_LostFocus"/>
+        <ui:Button Grid.Column="1"
+                   Content="Limpiar"
+                   Appearance="Secondary"
+                   Margin="6,0,0,0"
+                   Click="ClearButton_Click"/>
+    </Grid>
+</UserControl>
