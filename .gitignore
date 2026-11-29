@@ -1,8 +1,35 @@
+# Build, publish, test, and installer outputs
 bin/
 obj/
 publish/
 dist/
+Output/
+TestResults/
+artifacts/
+
+# IDE & user-specific files
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
 *.user
 *.suo
-.vs/
+*.rsuser
+*.userosscache
+*.sln.docstates
+*.cache
+
+# NuGet local artifacts
+packages/
+*.nupkg
+*.snupkg
+project.lock.json
+project.fragment.lock.json
+
+# Logs, temporary & OS files
 *.log
+*.tmp
+*.bak
+Thumbs.db
+Desktop.ini
+.DS_Store
