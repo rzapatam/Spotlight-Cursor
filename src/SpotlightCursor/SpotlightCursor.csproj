@@ -12,7 +12,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>SpotlightCursor</AssemblyName>
     <RootNamespace>SpotlightCursor</RootNamespace>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <Product>Spotlight Cursor</Product>
     <Authors>Spotlight Cursor</Authors>
     <Description>Resaltador moderno de cursor, foco Spotlight, lupa circular y llamados de atención para presentaciones y reuniones.</Description>
