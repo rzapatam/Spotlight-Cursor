@@ -15,6 +15,8 @@ internal static class Win32Constants
     public const int WM_KEYUP = 0x0101;
     public const int WM_SYSKEYDOWN = 0x0104;
     public const int WM_SYSKEYUP = 0x0105;
+    public const int WM_QUERYENDSESSION = 0x0011;
+    public const int WM_ENDSESSION = 0x0016;
     public const int WM_HOTKEY = 0x0312;
 
     public const int VK_ESCAPE = 0x1B;
@@ -44,10 +46,10 @@ internal static class Win32Constants
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_SHOWWINDOW = 0x0040;
-    public const uint SWP_HIDEWINDOW = 0x0080;
 
-    public const int MONITOR_DEFAULTTONEAREST = 2;
     public const int MDT_EFFECTIVE_DPI = 0;
+    public const int ERROR_CLASS_ALREADY_EXISTS = 1410;
+    public const uint ATTACH_PARENT_PROCESS = 0xFFFFFFFF;
 
     public const uint MOD_ALT = 0x0001;
     public const uint MOD_CONTROL = 0x0002;

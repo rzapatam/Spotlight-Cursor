@@ -11,6 +11,8 @@ namespace SpotlightCursor.Services;
 public sealed class SystemCursorService : IDisposable
 {
     private readonly SettingsService _settingsService;
+    private readonly object _sync = new();
+    private (int Size, string ColorHex, double Opacity, HighlightMode Mode)? _lastAppliedSignature;
     private bool _isApplied;
     private bool _disposed;
 
@@ -29,45 +31,68 @@ public sealed class SystemCursorService : IDisposable
         }
     }
 
+    internal static void RestoreIfFlagged(SettingsService? settingsService)
+    {
+        if (settingsService?.HasCursorModifiedFlag() == true)
+        {
+            Win32Native.SystemParametersInfo(Win32Constants.SPI_SETCURSORS, 0, IntPtr.Zero, 0);
+            settingsService.SetCursorModifiedFlag(false);
+        }
+    }
+
     public void Apply(AppSettings settings)
     {
-        if (_disposed) return;
-
-        int size = settings.SystemCursorSizePx;
-        string colorHex = settings.SyncSystemCursorWithAppearance
-            ? settings.PrimaryColorHex
-            : "#FFD500";
-        double opacity = settings.SyncSystemCursorWithAppearance
-            ? Math.Max(0.35, settings.Opacity)
-            : 0.60;
-        HighlightMode mode = settings.Mode == HighlightMode.Spotlight
-            ? HighlightMode.Ring
-            : settings.Mode;
-
-        _settingsService.SetCursorModifiedFlag(true);
-
-        bool anyApplied = false;
-        anyApplied |= ApplySingleCursor(Win32Constants.OCR_NORMAL, size, colorHex, opacity, mode, CursorGlyphKind.Arrow);
-        anyApplied |= ApplySingleCursor(Win32Constants.OCR_HAND, size, colorHex, opacity, mode, CursorGlyphKind.Hand);
-        anyApplied |= ApplySingleCursor(Win32Constants.OCR_IBEAM, size, colorHex, opacity, mode, CursorGlyphKind.IBeam);
-
-        _isApplied = anyApplied;
-        if (!anyApplied)
+        lock (_sync)
         {
-            _settingsService.SetCursorModifiedFlag(false);
+            if (_disposed) return;
+
+            int size = settings.SystemCursorSizePx;
+            string colorHex = settings.SyncSystemCursorWithAppearance
+                ? settings.PrimaryColorHex
+                : "#FFD500";
+            double opacity = settings.SyncSystemCursorWithAppearance
+                ? Math.Max(0.35, settings.Opacity)
+                : 0.60;
+            HighlightMode mode = settings.Mode == HighlightMode.Spotlight
+                ? HighlightMode.Ring
+                : settings.Mode;
+
+            var signature = (size, colorHex, Math.Round(opacity, 3), mode);
+            if (_isApplied && _lastAppliedSignature == signature)
+            {
+                return;
+            }
+
+            _settingsService.SetCursorModifiedFlag(true);
+
+            bool anyApplied = false;
+            anyApplied |= ApplySingleCursor(Win32Constants.OCR_NORMAL, size, colorHex, opacity, mode, CursorGlyphKind.Arrow);
+            anyApplied |= ApplySingleCursor(Win32Constants.OCR_HAND, size, colorHex, opacity, mode, CursorGlyphKind.Hand);
+            anyApplied |= ApplySingleCursor(Win32Constants.OCR_IBEAM, size, colorHex, opacity, mode, CursorGlyphKind.IBeam);
+
+            _isApplied = anyApplied;
+            _lastAppliedSignature = anyApplied ? signature : null;
+            if (!anyApplied)
+            {
+                _settingsService.SetCursorModifiedFlag(false);
+            }
         }
     }
 
     public void RestoreOriginal()
     {
-        try
+        lock (_sync)
         {
-            Win32Native.SystemParametersInfo(Win32Constants.SPI_SETCURSORS, 0, IntPtr.Zero, 0);
-        }
-        finally
-        {
-            _isApplied = false;
-            _settingsService.SetCursorModifiedFlag(false);
+            try
+            {
+                Win32Native.SystemParametersInfo(Win32Constants.SPI_SETCURSORS, 0, IntPtr.Zero, 0);
+            }
+            finally
+            {
+                _isApplied = false;
+                _lastAppliedSignature = null;
+                _settingsService.SetCursorModifiedFlag(false);
+            }
         }
     }
 
@@ -241,44 +266,22 @@ public sealed class SystemCursorService : IDisposable
             return;
         }
 
-        if (glyph == CursorGlyphKind.Hand)
-        {
-            var handPts = new[]
-            {
-                new PointF(hotspot, hotspot),
-                new PointF(hotspot, hotspot + 18f * scale),
-                new PointF(hotspot + 4.5f * scale, hotspot + 14.2f * scale),
-                new PointF(hotspot + 8.5f * scale, hotspot + 21f * scale),
-                new PointF(hotspot + 11.8f * scale, hotspot + 19.4f * scale),
-                new PointF(hotspot + 7.8f * scale, hotspot + 12.6f * scale),
-                new PointF(hotspot + 13.8f * scale, hotspot + 12.2f * scale)
-            };
-            g.FillPolygon(fill, handPts);
-            g.DrawPolygon(outline, handPts);
-            return;
-        }
-
-        var arrowPts = new[]
-        {
-            new PointF(hotspot, hotspot),
-            new PointF(hotspot, hotspot + 20f * scale),
-            new PointF(hotspot + 4.8f * scale, hotspot + 15.5f * scale),
-            new PointF(hotspot + 8.6f * scale, hotspot + 23f * scale),
-            new PointF(hotspot + 12f * scale, hotspot + 21.3f * scale),
-            new PointF(hotspot + 8.2f * scale, hotspot + 13.8f * scale),
-            new PointF(hotspot + 14.5f * scale, hotspot + 13.8f * scale)
-        };
+        float glyphScale = glyph == CursorGlyphKind.Hand ? 0.92f * scale : scale;
+        var arrowPts = PointerGeometry.CreateDrawingArrow(hotspot, hotspot, glyphScale);
         g.FillPolygon(fill, arrowPts);
         g.DrawPolygon(outline, arrowPts);
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        if (_isApplied)
+        lock (_sync)
         {
-            RestoreOriginal();
+            if (_disposed) return;
+            _disposed = true;
+            if (_isApplied)
+            {
+                RestoreOriginal();
+            }
         }
     }
 

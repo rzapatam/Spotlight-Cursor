@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using SpotlightCursor.Models;
 using SpotlightCursor.Overlay;
+using SpotlightCursor.Services;
 
 namespace SpotlightCursor.UI;
 
@@ -33,6 +34,15 @@ public sealed class PreviewCanvas : FrameworkElement
             Interval = TimeSpan.FromMilliseconds(16)
         };
         _animTimer.Tick += (_, _) => InvalidateVisual();
+
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible && _animTimer.IsEnabled)
+            {
+                _animTimer.Stop();
+            }
+        };
+        Unloaded += (_, _) => _animTimer.Stop();
 
         MouseMove += OnPreviewMouseMove;
         MouseLeave += (_, _) =>
@@ -147,16 +157,15 @@ public sealed class PreviewCanvas : FrameworkElement
 
     private static void DrawSampleArrow(DrawingContext dc, Point p)
     {
+        Point[] pts = PointerGeometry.CreateWpfArrow(p.X, p.Y, 0.80);
         var geom = new StreamGeometry();
         using (StreamGeometryContext ctx = geom.Open())
         {
-            ctx.BeginFigure(p, true, true);
-            ctx.LineTo(new Point(p.X, p.Y + 16), true, true);
-            ctx.LineTo(new Point(p.X + 4, p.Y + 12.5), true, true);
-            ctx.LineTo(new Point(p.X + 7, p.Y + 18.5), true, true);
-            ctx.LineTo(new Point(p.X + 9.5, p.Y + 17.2), true, true);
-            ctx.LineTo(new Point(p.X + 6.5, p.Y + 11.2), true, true);
-            ctx.LineTo(new Point(p.X + 11.5, p.Y + 11.2), true, true);
+            ctx.BeginFigure(pts[0], true, true);
+            for (int i = 1; i < pts.Length; i++)
+            {
+                ctx.LineTo(pts[i], true, true);
+            }
         }
         geom.Freeze();
 

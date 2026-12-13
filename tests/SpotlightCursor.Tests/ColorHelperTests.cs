@@ -26,7 +26,7 @@ public class ColorHelperTests
         Assert.Equal(0, wpf.G);
         Assert.Equal(170, wpf.B);
 
-        var drawing = ColorHelper.ToDrawingColor(wpf);
+        var drawing = ColorHelper.ToDrawingColor("#FF00AA", 1.5);
         Assert.Equal(255, drawing.A);
         Assert.Equal(255, drawing.R);
         Assert.Equal(0, drawing.G);

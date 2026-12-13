@@ -58,7 +58,4 @@ public static class ColorHelper
         int a = (int)Math.Clamp(Math.Round(opacity * 255.0), 0, 255);
         return DrawingColor.FromArgb(a, r, g, b);
     }
-
-    public static DrawingColor ToDrawingColor(Color wpfColor) =>
-        DrawingColor.FromArgb(wpfColor.A, wpfColor.R, wpfColor.G, wpfColor.B);
 }

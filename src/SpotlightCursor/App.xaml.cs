@@ -52,6 +52,7 @@ public partial class App : Application
 
         _settingsService = new SettingsService();
         AppSettings settings = _settingsService.Load();
+        settings.StartWithWindows = StartupService.IsEnabled();
 
         _coordinator = new OverlayCoordinator(Dispatcher, settings, _settingsService);
         _tray = new TrayIconManager();
@@ -62,6 +63,8 @@ public partial class App : Application
 
         _coordinator.HotkeyInvoked += action => _viewModel.HandleHotkeyAction(action);
         _coordinator.EscapeDismissedFocusModes += () => _viewModel.HandleEscapeFocusDismiss();
+        _coordinator.MagnifierFailed += () => _viewModel.HandleMagnifierFailure();
+        _coordinator.HotkeyRegistrationChanged += failed => _viewModel.SetHotkeyConflictWarning(failed);
 
         _tray.OpenSettingsRequested += () => _mainWindow.BringToFront();
         _tray.ToggleEnabledRequested += () => _viewModel.HandleHotkeyAction(HotkeyAction.ToggleHighlight);
@@ -86,19 +89,32 @@ public partial class App : Application
 
     private void SetupIpcListener()
     {
+        // Hidden top-level window (not HWND_MESSAGE) so it receives HWND_BROADCAST from secondary instances.
         var parameters = new HwndSourceParameters("SpotlightCursor_IpcListener")
         {
-            ParentWindow = Win32Constants.HWND_MESSAGE,
             Width = 0,
-            Height = 0
+            Height = 0,
+            WindowStyle = 0,
+            ExtendedWindowStyle = Win32Constants.WS_EX_TOOLWINDOW | Win32Constants.WS_EX_NOACTIVATE
         };
         _ipcSource = new HwndSource(parameters);
-        _ipcSource.AddHook((IntPtr _, int msg, IntPtr _, IntPtr _, ref bool handled) =>
+        _ipcSource.AddHook((IntPtr _, int msg, IntPtr wParam, IntPtr _, ref bool handled) =>
         {
-            if (msg == _showWindowMessage)
+            if (_showWindowMessage != 0 && msg == _showWindowMessage)
             {
                 handled = true;
                 _mainWindow?.BringToFront();
+            }
+            else if (msg == Win32Constants.WM_QUERYENDSESSION)
+            {
+                handled = true;
+                return new IntPtr(1);
+            }
+            else if (msg == Win32Constants.WM_ENDSESSION && wParam != IntPtr.Zero)
+            {
+                handled = true;
+                SafeRestoreCursorOnly();
+                ExitApplication();
             }
             return IntPtr.Zero;
         });
@@ -107,6 +123,7 @@ public partial class App : Application
     private void RegisterSafetyRestoreHandlers()
     {
         AppDomain.CurrentDomain.UnhandledException += (_, _) => SafeRestoreCursorOnly();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => SafeRestoreCursorOnly();
         DispatcherUnhandledException += (_, args) =>
         {
             SafeRestoreCursorOnly();
@@ -123,15 +140,11 @@ public partial class App : Application
     {
         try
         {
-            _coordinator?.RestoreSystemCursorNow();
+            SystemCursorService.RestoreIfFlagged(_settingsService);
         }
         catch
         {
-            if (_settingsService?.HasCursorModifiedFlag() == true)
-            {
-                Win32Native.SystemParametersInfo(Win32Constants.SPI_SETCURSORS, 0, IntPtr.Zero, 0);
-                _settingsService.SetCursorModifiedFlag(false);
-            }
+            // Best-effort restore during crash/exit.
         }
     }
 
@@ -143,7 +156,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        _viewModel?.FlushSave();
+        _viewModel?.FlushSaveSync();
         _ipcSource?.Dispose();
         _tray?.Dispose();
         _coordinator?.Dispose();
@@ -153,14 +166,20 @@ public partial class App : Application
 
     private static int RunSelfTest()
     {
+        bool attachedConsole = false;
+        if (!Console.IsOutputRedirected)
+        {
+            attachedConsole = Win32Native.AttachConsole(Win32Constants.ATTACH_PARENT_PROCESS);
+        }
+
+        string? tempDir = null;
         try
         {
-            string tempDir = Path.Combine(Path.GetTempPath(), "SpotlightCursor_SelfTest_" + Guid.NewGuid().ToString("N"));
+            tempDir = Path.Combine(Path.GetTempPath(), "SpotlightCursor_SelfTest_" + Guid.NewGuid().ToString("N"));
             var settingsSvc = new SettingsService(tempDir);
             var settings = settingsSvc.Load();
             settingsSvc.Save(settings);
             var reloaded = settingsSvc.Load();
-            Directory.Delete(tempDir, recursive: true);
 
             var monitors = MonitorHelper.GetActiveMonitors();
             if (monitors.Count == 0)
@@ -229,6 +248,17 @@ public partial class App : Application
         {
             Console.Error.WriteLine("SELF-TEST EXCEPTION: " + ex);
             return 1;
+        }
+        finally
+        {
+            if (tempDir is not null && Directory.Exists(tempDir))
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+            if (attachedConsole)
+            {
+                Win32Native.FreeConsole();
+            }
         }
     }
 }

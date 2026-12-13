@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -23,12 +24,17 @@ public sealed class GlobalHotkeyService : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly HwndSource _messageWindow;
     private readonly Dictionary<int, HotkeyAction> _registeredIds = new();
+    private readonly List<HotkeyAction> _failedRegistrations = new();
+
+    public IReadOnlyList<HotkeyAction> FailedRegistrations => _failedRegistrations;
     private readonly Win32Native.LowLevelProc _kbdProc;
     private IntPtr _kbdHook;
     private bool _doubleCtrlEnabled;
     private bool _escapeEnabled;
     private bool _ctrlWasDown;
     private long _lastCtrlReleaseTick;
+    private bool _hasRegisteredOnce;
+    private (HotkeyBinding, HotkeyBinding, HotkeyBinding, HotkeyBinding, HotkeyBinding, HotkeyBinding)? _lastBindings;
     private bool _disposed;
 
     public event Action<HotkeyAction>? HotkeyPressed;
@@ -51,16 +57,32 @@ public sealed class GlobalHotkeyService : IDisposable
         _messageWindow.AddHook(WndProc);
     }
 
-    public void ApplySettings(AppSettings settings)
+    public bool ApplySettings(AppSettings settings)
     {
-        UnregisterAllHotkeys();
+        var currentBindings = (
+            settings.ToggleHighlightHotkey.Clone(),
+            settings.ToggleSpotlightHotkey.Clone(),
+            settings.ToggleMagnifierHotkey.Clone(),
+            settings.TriggerPulseHotkey.Clone(),
+            settings.ToggleSingleWindowHotkey.Clone(),
+            settings.CyclePresetHotkey.Clone());
 
-        TryRegister(HotkeyAction.ToggleHighlight, settings.ToggleHighlightHotkey);
-        TryRegister(HotkeyAction.ToggleSpotlight, settings.ToggleSpotlightHotkey);
-        TryRegister(HotkeyAction.ToggleMagnifier, settings.ToggleMagnifierHotkey);
-        TryRegister(HotkeyAction.TriggerPulse, settings.TriggerPulseHotkey);
-        TryRegister(HotkeyAction.ToggleSingleWindow, settings.ToggleSingleWindowHotkey);
-        TryRegister(HotkeyAction.CyclePreset, settings.CyclePresetHotkey);
+        bool hotkeysChanged = !_hasRegisteredOnce || !Equals(_lastBindings, currentBindings);
+        if (hotkeysChanged)
+        {
+            UnregisterAllHotkeys();
+            _failedRegistrations.Clear();
+
+            TryRegister(HotkeyAction.ToggleHighlight, settings.ToggleHighlightHotkey);
+            TryRegister(HotkeyAction.ToggleSpotlight, settings.ToggleSpotlightHotkey);
+            TryRegister(HotkeyAction.ToggleMagnifier, settings.ToggleMagnifierHotkey);
+            TryRegister(HotkeyAction.TriggerPulse, settings.TriggerPulseHotkey);
+            TryRegister(HotkeyAction.ToggleSingleWindow, settings.ToggleSingleWindowHotkey);
+            TryRegister(HotkeyAction.CyclePreset, settings.CyclePresetHotkey);
+
+            _lastBindings = currentBindings;
+            _hasRegisteredOnce = true;
+        }
 
         _doubleCtrlEnabled = settings.EnableDoubleCtrlPulse;
         _escapeEnabled = settings.EscapeClosesFocusModes;
@@ -73,6 +95,8 @@ public sealed class GlobalHotkeyService : IDisposable
         {
             RemoveKeyboardHook();
         }
+
+        return hotkeysChanged;
     }
 
     private void TryRegister(HotkeyAction action, HotkeyBinding binding)
@@ -82,6 +106,11 @@ public sealed class GlobalHotkeyService : IDisposable
         if (Win32Native.RegisterHotKey(_messageWindow.Handle, id, binding.ToWin32Modifiers(), binding.ToVirtualKey()))
         {
             _registeredIds[id] = action;
+        }
+        else
+        {
+            _failedRegistrations.Add(action);
+            Trace.WriteLine($"GlobalHotkeyService: failed to register {action} ({binding.ToDisplayString()}), Win32Error={Marshal.GetLastWin32Error()}");
         }
     }
 
@@ -100,6 +129,10 @@ public sealed class GlobalHotkeyService : IDisposable
 
         IntPtr hMod = Win32Native.GetCurrentProcessModuleHandle();
         _kbdHook = Win32Native.SetWindowsHookEx(Win32Constants.WH_KEYBOARD_LL, _kbdProc, hMod, 0);
+        if (_kbdHook == IntPtr.Zero)
+        {
+            Trace.WriteLine($"GlobalHotkeyService: SetWindowsHookEx(WH_KEYBOARD_LL) failed, Win32Error={Marshal.GetLastWin32Error()}");
+        }
     }
 
     private void RemoveKeyboardHook()
@@ -129,44 +162,58 @@ public sealed class GlobalHotkeyService : IDisposable
 
     private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0)
+        try
         {
-            int msg = wParam.ToInt32();
-            var kbd = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-            uint vk = kbd.vkCode;
-
-            if (_escapeEnabled && vk == Win32Constants.VK_ESCAPE &&
-                (msg == Win32Constants.WM_KEYDOWN || msg == Win32Constants.WM_SYSKEYDOWN))
+            if (nCode >= 0 && !_disposed && !_dispatcher.HasShutdownStarted && !_dispatcher.HasShutdownFinished)
             {
-                _dispatcher.BeginInvoke(DispatcherPriority.Input, () => EscapePressed?.Invoke());
-            }
+                int msg = wParam.ToInt32();
+                var kbd = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+                uint vk = kbd.vkCode;
 
-            if (_doubleCtrlEnabled && (vk == Win32Constants.VK_LCONTROL || vk == Win32Constants.VK_RCONTROL))
-            {
-                if (msg == Win32Constants.WM_KEYDOWN || msg == Win32Constants.WM_SYSKEYDOWN)
+                if (_escapeEnabled && vk == Win32Constants.VK_ESCAPE &&
+                    (msg == Win32Constants.WM_KEYDOWN || msg == Win32Constants.WM_SYSKEYDOWN))
                 {
-                    _ctrlWasDown = true;
+                    _dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+                    {
+                        if (!_disposed) EscapePressed?.Invoke();
+                    });
                 }
-                else if ((msg == Win32Constants.WM_KEYUP || msg == Win32Constants.WM_SYSKEYUP) && _ctrlWasDown)
+
+                if (_doubleCtrlEnabled && (vk == Win32Constants.VK_LCONTROL || vk == Win32Constants.VK_RCONTROL))
                 {
+                    if (msg == Win32Constants.WM_KEYDOWN || msg == Win32Constants.WM_SYSKEYDOWN)
+                    {
+                        _ctrlWasDown = true;
+                    }
+                    else if ((msg == Win32Constants.WM_KEYUP || msg == Win32Constants.WM_SYSKEYUP) && _ctrlWasDown)
+                    {
+                        _ctrlWasDown = false;
+                        long now = Environment.TickCount64;
+                        if (now - _lastCtrlReleaseTick <= 360)
+                        {
+                            _lastCtrlReleaseTick = 0;
+                            _dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+                            {
+                                if (!_disposed) DoubleCtrlTriggered?.Invoke();
+                            });
+                        }
+                        else
+                        {
+                            _lastCtrlReleaseTick = now;
+                        }
+                    }
+                }
+                else if (msg == Win32Constants.WM_KEYDOWN || msg == Win32Constants.WM_SYSKEYDOWN)
+                {
+                    // Any other key (e.g. Ctrl+C) cancels both an in-flight Ctrl press and a pending double-Ctrl sequence.
                     _ctrlWasDown = false;
-                    long now = Environment.TickCount64;
-                    if (now - _lastCtrlReleaseTick <= 360)
-                    {
-                        _lastCtrlReleaseTick = 0;
-                        _dispatcher.BeginInvoke(DispatcherPriority.Input, () => DoubleCtrlTriggered?.Invoke());
-                    }
-                    else
-                    {
-                        _lastCtrlReleaseTick = now;
-                    }
+                    _lastCtrlReleaseTick = 0;
                 }
             }
-            else if (msg == Win32Constants.WM_KEYDOWN || msg == Win32Constants.WM_SYSKEYDOWN)
-            {
-                // Any other key cancels a pending double-Ctrl sequence.
-                _lastCtrlReleaseTick = 0;
-            }
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"GlobalHotkeyService.KeyboardHookCallback error: {ex.Message}");
         }
 
         return Win32Native.CallNextHookEx(_kbdHook, nCode, wParam, lParam);
@@ -178,6 +225,7 @@ public sealed class GlobalHotkeyService : IDisposable
         _disposed = true;
         RemoveKeyboardHook();
         UnregisterAllHotkeys();
+        _failedRegistrations.Clear();
         _messageWindow.RemoveHook(WndProc);
         _messageWindow.Dispose();
     }

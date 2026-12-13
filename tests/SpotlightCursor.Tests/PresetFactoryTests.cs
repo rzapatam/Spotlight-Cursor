@@ -50,51 +50,41 @@ public class PresetFactoryTests
     [Fact]
     public void SwitchProfile_PreservesUserCustomizationsPerProfileAcrossSaveAndLoad()
     {
-        string tempDir = Path.Combine(Path.GetTempPath(), "SpotlightCursorProfileTests_" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var svc = new SettingsService(tempDir);
-            var settings = svc.Load();
+        using var temp = new TempDirectoryScope("SpotlightCursorProfileTests_");
+        var svc = new SettingsService(temp.Path);
+        var settings = svc.Load();
 
-            // Customize "Presentación"
-            PresetFactory.SwitchProfile(settings, "Presentación");
-            settings.PrimaryColorHex = "#22C55E";
-            settings.Radius = 72;
-            settings.Shape = HighlightShape.RoundedRectangle;
-            settings.Opacity = 0.77;
-            PresetFactory.SaveCurrentIntoActiveProfile(settings);
+        // Customize "Presentación"
+        PresetFactory.SwitchProfile(settings, "Presentación");
+        settings.PrimaryColorHex = "#22C55E";
+        settings.Radius = 72;
+        settings.Shape = HighlightShape.RoundedRectangle;
+        settings.Opacity = 0.77;
+        PresetFactory.SaveCurrentIntoActiveProfile(settings);
 
-            // Switch to "Spotlight Oscuro" and customize it independently
-            PresetFactory.SwitchProfile(settings, "Spotlight Oscuro");
-            Assert.Equal(HighlightMode.Spotlight, settings.Mode);
-            settings.SpotlightBackdropOpacity = 0.82;
-            settings.Radius = 135;
-            settings.BorderColorHex = "#00D4FF";
-            PresetFactory.SaveCurrentIntoActiveProfile(settings);
+        // Switch to "Spotlight Oscuro" and customize it independently
+        PresetFactory.SwitchProfile(settings, "Spotlight Oscuro");
+        Assert.Equal(HighlightMode.Spotlight, settings.Mode);
+        settings.SpotlightBackdropOpacity = 0.82;
+        settings.Radius = 135;
+        settings.BorderColorHex = "#00D4FF";
+        PresetFactory.SaveCurrentIntoActiveProfile(settings);
 
-            svc.Save(settings);
-            AppSettings reloaded = svc.Load();
+        svc.Save(settings);
+        AppSettings reloaded = svc.Load();
 
-            // Switch back to "Presentación" -> customizations must still be there!
-            PresetFactory.SwitchProfile(reloaded, "Presentación");
-            Assert.Equal("#22C55E", reloaded.PrimaryColorHex);
-            Assert.Equal(72, reloaded.Radius);
-            Assert.Equal(HighlightShape.RoundedRectangle, reloaded.Shape);
-            Assert.Equal(0.77, reloaded.Opacity);
+        // Switch back to "Presentación" -> customizations must still be there!
+        PresetFactory.SwitchProfile(reloaded, "Presentación");
+        Assert.Equal("#22C55E", reloaded.PrimaryColorHex);
+        Assert.Equal(72, reloaded.Radius);
+        Assert.Equal(HighlightShape.RoundedRectangle, reloaded.Shape);
+        Assert.Equal(0.77, reloaded.Opacity);
 
-            // Switch back to "Spotlight Oscuro" -> its customizations must also be intact!
-            PresetFactory.SwitchProfile(reloaded, "Spotlight Oscuro");
-            Assert.Equal(0.82, reloaded.SpotlightBackdropOpacity);
-            Assert.Equal(135, reloaded.Radius);
-            Assert.Equal("#00D4FF", reloaded.BorderColorHex);
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir))
-            {
-                Directory.Delete(tempDir, recursive: true);
-            }
-        }
+        // Switch back to "Spotlight Oscuro" -> its customizations must also be intact!
+        PresetFactory.SwitchProfile(reloaded, "Spotlight Oscuro");
+        Assert.Equal(0.82, reloaded.SpotlightBackdropOpacity);
+        Assert.Equal(135, reloaded.Radius);
+        Assert.Equal("#00D4FF", reloaded.BorderColorHex);
     }
 
     [Fact]

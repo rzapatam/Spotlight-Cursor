@@ -6,7 +6,12 @@ using SpotlightCursor.Services;
 
 namespace SpotlightCursor.UI;
 
-public sealed class TrayIconManager : IDisposable
+public interface ITrayIconManager
+{
+    void UpdateState(AppSettings settings);
+}
+
+public sealed class TrayIconManager : ITrayIconManager, IDisposable
 {
     private readonly NotifyIcon _notifyIcon;
     private readonly ToolStripMenuItem _toggleEnabledItem;
@@ -15,6 +20,8 @@ public sealed class TrayIconManager : IDisposable
     private readonly ToolStripMenuItem _toggleSingleWindowItem;
     private readonly Font _boldFont;
     private Icon? _currentIcon;
+    private string? _lastIconColorHex;
+    private bool? _lastIconActive;
     private bool _disposed;
 
     public event Action? OpenSettingsRequested;
@@ -87,10 +94,16 @@ public sealed class TrayIconManager : IDisposable
             ? $"Spotlight Cursor — {settings.ActivePresetName}"
             : "Spotlight Cursor (Pausado)";
 
-        Icon newIcon = IconGenerator.CreateTrayIcon(settings.PrimaryColorHex, active);
-        _notifyIcon.Icon = newIcon;
-        _currentIcon?.Dispose();
-        _currentIcon = newIcon;
+        if (!string.Equals(_lastIconColorHex, settings.PrimaryColorHex, StringComparison.OrdinalIgnoreCase) ||
+            _lastIconActive != active)
+        {
+            Icon newIcon = IconGenerator.CreateTrayIcon(settings.PrimaryColorHex, active);
+            _notifyIcon.Icon = newIcon;
+            _currentIcon?.Dispose();
+            _currentIcon = newIcon;
+            _lastIconColorHex = settings.PrimaryColorHex;
+            _lastIconActive = active;
+        }
     }
 
     public void Dispose()

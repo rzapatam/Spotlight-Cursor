@@ -41,7 +41,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <ui:TextBlock Text="Resaltador de cursor activo" FontTypography="BodyStrong"/>
-                                        <ui:TextBlock Text="Activa o pausa el efecto visual en pantalla (Ctrl + Alt + H)" FontTypography="Caption" Opacity="0.72"/>
+                                        <ui:TextBlock Text="{Binding ToggleHighlightSubtitle}" FontTypography="Caption" Opacity="0.72"/>
                                     </StackPanel>
                                     <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEnabled, Mode=TwoWay}"/>
                                 </Grid>
@@ -226,7 +226,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel>
-                                            <ui:TextBlock Text="Activar Lupa circular (Ctrl + Alt + Z)" FontTypography="BodyStrong"/>
+                                            <ui:TextBlock Text="{Binding MagnifierHeaderText}" FontTypography="BodyStrong"/>
                                             <ui:TextBlock Text="Amplía el área bajo el puntero con lente nativa sin bloquear clics" FontTypography="Caption" Opacity="0.72"/>
                                         </StackPanel>
                                         <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding MagnifierEnabled, Mode=TwoWay}"/>
@@ -285,7 +285,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <ui:TextBlock Text="Activar Modo Ventana Compartida (Ctrl + Alt + W)" FontTypography="BodyStrong"/>
+                                        <ui:TextBlock Text="{Binding SingleWindowHeaderText}" FontTypography="BodyStrong"/>
                                         <ui:TextBlock Text="Reemplaza flecha, mano e I-Beam del sistema con halo ARGB nítido" FontTypography="Caption" Opacity="0.72"/>
                                     </StackPanel>
                                     <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding SingleWindowCursorEnabled, Mode=TwoWay}"/>
@@ -316,6 +316,12 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,10,12,10">
                         <StackPanel>
                             <ui:TextBlock Text="Atajos globales" FontTypography="BodyStrong" Margin="0,0,0,8"/>
+                            <ui:InfoBar Title="Conflicto de atajos globales"
+                                        Message="{Binding HotkeyConflictWarning}"
+                                        Severity="Warning"
+                                        IsOpen="{Binding HasHotkeyConflictWarning}"
+                                        IsClosable="False"
+                                        Margin="0,0,0,10"/>
                             <ui:Card Padding="12" Margin="0,0,0,12">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,8">

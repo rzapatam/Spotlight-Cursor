@@ -1,5 +1,7 @@
 #define MyAppName "Spotlight Cursor"
-#define MyAppVersion "1.0.1"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.1"
+#endif
 #define MyAppPublisher "Spotlight Cursor"
 #define MyAppExeName "SpotlightCursor.exe"
 #define PublishDir "..\publish\win-x64"
@@ -21,7 +23,6 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
 AppMutex=SpotlightCursor_SingleInstance_Mutex
 CloseApplications=yes
 UninstallDisplayIcon={app}\{#MyAppExeName}

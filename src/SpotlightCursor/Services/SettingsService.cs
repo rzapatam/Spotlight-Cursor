@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -32,26 +33,42 @@ public sealed class SettingsService
 
     public AppSettings Load()
     {
-        try
+        if (!File.Exists(SettingsFilePath))
         {
-            if (!File.Exists(SettingsFilePath))
-            {
-                var defaults = new AppSettings();
-                defaults.ValidateAndClamp();
-                return defaults;
-            }
+            var defaults = new AppSettings();
+            defaults.ValidateAndClamp();
+            return defaults;
+        }
 
-            string json = File.ReadAllText(SettingsFilePath);
-            var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
-            loaded.ValidateAndClamp();
-            return loaded;
-        }
-        catch
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            var fallback = new AppSettings();
-            fallback.ValidateAndClamp();
-            return fallback;
+            try
+            {
+                string json = File.ReadAllText(SettingsFilePath);
+                var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+                loaded.ValidateAndClamp();
+                return loaded;
+            }
+            catch (JsonException ex)
+            {
+                Trace.WriteLine($"SettingsService.Load: corrupt JSON, backing up: {ex.Message}");
+                TryBackupCorruptFile();
+                break;
+            }
+            catch (IOException) when (attempt < 2)
+            {
+                Thread.Sleep(25);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"SettingsService.Load: failed to read settings: {ex.Message}");
+                break;
+            }
         }
+
+        var fallback = new AppSettings();
+        fallback.ValidateAndClamp();
+        return fallback;
     }
 
     public void Save(AppSettings settings)
@@ -62,21 +79,64 @@ public sealed class SettingsService
         lock (_saveLock)
         {
             Directory.CreateDirectory(SettingsDirectory);
-            string tempPath = SettingsFilePath + ".tmp";
+            string tempPath = Path.Combine(SettingsDirectory, $"settings.{Guid.NewGuid():N}.tmp");
 
-            for (int attempt = 0; attempt < 3; attempt++)
+            try
+            {
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    try
+                    {
+                        File.WriteAllText(tempPath, json);
+                        File.Move(tempPath, SettingsFilePath, overwrite: true);
+                        return;
+                    }
+                    catch (IOException) when (attempt < 2)
+                    {
+                        Thread.Sleep(20);
+                    }
+                }
+            }
+            finally
             {
                 try
                 {
-                    File.WriteAllText(tempPath, json);
-                    File.Move(tempPath, SettingsFilePath, overwrite: true);
-                    return;
+                    if (File.Exists(tempPath)) File.Delete(tempPath);
                 }
-                catch (IOException) when (attempt < 2)
+                catch
                 {
-                    Thread.Sleep(20);
+                    // Best-effort cleanup of temp file.
                 }
             }
+        }
+    }
+
+    public bool TrySave(AppSettings settings)
+    {
+        try
+        {
+            Save(settings);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"SettingsService.TrySave failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    private void TryBackupCorruptFile()
+    {
+        try
+        {
+            if (File.Exists(SettingsFilePath))
+            {
+                File.Copy(SettingsFilePath, SettingsFilePath + ".corrupt.bak", overwrite: true);
+            }
+        }
+        catch
+        {
+            // Best-effort backup.
         }
     }
 

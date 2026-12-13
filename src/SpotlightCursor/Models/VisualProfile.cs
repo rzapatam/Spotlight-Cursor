@@ -5,7 +5,7 @@ namespace SpotlightCursor.Models;
 
 public sealed class VisualProfile
 {
-    public string Name { get; set; } = "Presentación";
+    public string Name { get; set; } = PresetFactory.PresetNames.Presentation;
     public bool IsEnabled { get; set; } = true;
     public HighlightMode Mode { get; set; } = HighlightMode.Halo;
     public HighlightShape Shape { get; set; } = HighlightShape.Circle;
@@ -24,25 +24,8 @@ public sealed class VisualProfile
 
     public static VisualProfile CaptureFrom(string name, AppSettings settings)
     {
-        var profile = new VisualProfile
-        {
-            Name = name,
-            IsEnabled = settings.IsEnabled,
-            Mode = settings.Mode,
-            Shape = settings.Shape,
-            PrimaryColorHex = settings.PrimaryColorHex,
-            BorderColorHex = settings.BorderColorHex,
-            Radius = settings.Radius,
-            Opacity = settings.Opacity,
-            BorderThickness = settings.BorderThickness,
-            ShowBorder = settings.ShowBorder,
-            ShowCrosshair = settings.ShowCrosshair,
-            SpotlightBackdropOpacity = settings.SpotlightBackdropOpacity,
-            EnableClickRipples = settings.EnableClickRipples,
-            SingleWindowCursorEnabled = settings.SingleWindowCursorEnabled,
-            SystemCursorSizePx = settings.SystemCursorSizePx,
-            SyncSystemCursorWithAppearance = settings.SyncSystemCursorWithAppearance
-        };
+        VisualProfile profile = settings.ActiveVisual.Clone();
+        profile.Name = name;
         profile.ValidateAndClamp();
         return profile;
     }
@@ -50,26 +33,12 @@ public sealed class VisualProfile
     public void ApplyTo(AppSettings settings)
     {
         ValidateAndClamp();
-        settings.IsEnabled = IsEnabled;
-        settings.Mode = Mode;
-        settings.Shape = Shape;
-        settings.PrimaryColorHex = PrimaryColorHex;
-        settings.BorderColorHex = BorderColorHex;
-        settings.Radius = Radius;
-        settings.Opacity = Opacity;
-        settings.BorderThickness = BorderThickness;
-        settings.ShowBorder = ShowBorder;
-        settings.ShowCrosshair = ShowCrosshair;
-        settings.SpotlightBackdropOpacity = SpotlightBackdropOpacity;
-        settings.EnableClickRipples = EnableClickRipples;
-        settings.SingleWindowCursorEnabled = SingleWindowCursorEnabled;
-        settings.SystemCursorSizePx = SystemCursorSizePx;
-        settings.SyncSystemCursorWithAppearance = SyncSystemCursorWithAppearance;
+        settings.ActiveVisual = Clone();
     }
 
     public void ValidateAndClamp()
     {
-        if (string.IsNullOrWhiteSpace(Name)) Name = "Presentación";
+        if (string.IsNullOrWhiteSpace(Name)) Name = PresetFactory.PresetNames.Presentation;
         if (!Enum.IsDefined(Mode)) Mode = HighlightMode.Halo;
         if (!Enum.IsDefined(Shape)) Shape = HighlightShape.Circle;
 

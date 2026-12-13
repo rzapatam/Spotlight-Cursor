@@ -9,7 +9,14 @@ using SpotlightCursor.Services;
 
 namespace SpotlightCursor.Overlay;
 
-public sealed class OverlayCoordinator : IDisposable
+public interface IOverlayCoordinator
+{
+    void UpdateSettings(AppSettings newSettings);
+    void TriggerAttentionPulse();
+    void RestoreSystemCursorNow();
+}
+
+public sealed class OverlayCoordinator : IOverlayCoordinator, IDisposable
 {
     private readonly Dispatcher _dispatcher;
     private readonly GlobalMouseHookService _mouseHook;
@@ -19,16 +26,20 @@ public sealed class OverlayCoordinator : IDisposable
     private readonly OverlayState _state = new();
     private readonly List<MonitorOverlayWindow> _windows = new();
     private readonly DispatcherTimer _animTimer;
+    private readonly DispatcherTimer _displayRebuildTimer;
 
     private AppSettings _settings;
     private int _cursorX;
     private int _cursorY;
     private long _lastRenderTick;
+    private bool _pendingRender;
     private bool _overlayHasContent = true;
     private bool _disposed;
 
     public event Action<HotkeyAction>? HotkeyInvoked;
     public event Action? EscapeDismissedFocusModes;
+    public event Action? MagnifierFailed;
+    public event Action<IReadOnlyList<HotkeyAction>>? HotkeyRegistrationChanged;
 
     public OverlayCoordinator(
         Dispatcher dispatcher,
@@ -49,6 +60,19 @@ public sealed class OverlayCoordinator : IDisposable
         };
         _animTimer.Tick += (_, _) => RenderAll();
 
+        _displayRebuildTimer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(300)
+        };
+        _displayRebuildTimer.Tick += (_, _) =>
+        {
+            _displayRebuildTimer.Stop();
+            if (_disposed) return;
+            RebuildMonitorWindows();
+            ApplyModeSideEffects();
+            RenderAll(force: true);
+        };
+
         _mouseHook.MouseMoved += OnMouseMoved;
         _mouseHook.MouseClicked += OnMouseClicked;
         _hotkeyService.HotkeyPressed += OnHotkeyPressed;
@@ -61,7 +85,10 @@ public sealed class OverlayCoordinator : IDisposable
     {
         _systemCursor.RecoverIfFlagged();
         RebuildMonitorWindows();
-        _hotkeyService.ApplySettings(_settings);
+        if (_hotkeyService.ApplySettings(_settings))
+        {
+            HotkeyRegistrationChanged?.Invoke(_hotkeyService.FailedRegistrations);
+        }
         _mouseHook.Start();
         ApplyModeSideEffects();
         RenderAll(force: true);
@@ -70,9 +97,11 @@ public sealed class OverlayCoordinator : IDisposable
     public void UpdateSettings(AppSettings newSettings)
     {
         _settings = newSettings.Clone();
-        _settings.ValidateAndClamp();
 
-        _hotkeyService.ApplySettings(_settings);
+        if (_hotkeyService.ApplySettings(_settings))
+        {
+            HotkeyRegistrationChanged?.Invoke(_hotkeyService.FailedRegistrations);
+        }
         ApplyModeSideEffects();
         RenderAll(force: true);
     }
@@ -107,15 +136,21 @@ public sealed class OverlayCoordinator : IDisposable
         }
 
         var handles = _windows.Select(w => w.Handle).Where(h => h != IntPtr.Zero).ToList();
-        _magnifier.Configure(
+        bool magOk = _magnifier.Configure(
             _settings.MagnifierEnabled,
             _settings.MagnifierDiameterPx,
             _settings.MagnifierZoom,
-            handles);
+            handles,
+            _cursorX,
+            _cursorY);
 
-        if (_settings.MagnifierEnabled)
+        if (_settings.MagnifierEnabled && !magOk)
         {
-            _magnifier.UpdatePosition(_cursorX, _cursorY);
+            _settings.MagnifierEnabled = false;
+            MagnifierFailed?.Invoke();
+        }
+        else if (_settings.MagnifierEnabled)
+        {
             foreach (var w in _windows)
             {
                 w.ReassertTopMost();
@@ -147,12 +182,12 @@ public sealed class OverlayCoordinator : IDisposable
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
+        if (_disposed || _dispatcher.HasShutdownStarted) return;
         _dispatcher.BeginInvoke(() =>
         {
             if (_disposed) return;
-            RebuildMonitorWindows();
-            ApplyModeSideEffects();
-            RenderAll(force: true);
+            _displayRebuildTimer.Stop();
+            _displayRebuildTimer.Start();
         });
     }
 
@@ -161,9 +196,10 @@ public sealed class OverlayCoordinator : IDisposable
         _cursorX = physX;
         _cursorY = physY;
 
-        if (_magnifier.IsActive)
+        if (_magnifier.IsActive && !_magnifier.UpdatePosition(physX, physY))
         {
-            _magnifier.UpdatePosition(physX, physY);
+            _settings.MagnifierEnabled = false;
+            MagnifierFailed?.Invoke();
         }
 
         RenderAll();
@@ -211,12 +247,15 @@ public sealed class OverlayCoordinator : IDisposable
         long now = Environment.TickCount64;
         if (!force && now - _lastRenderTick < 8)
         {
+            _pendingRender = true;
+            EnsureAnimationTimerRunning();
             return;
         }
         _lastRenderTick = now;
+        _pendingRender = false;
 
         bool stillAnimating = _state.PruneExpired(now);
-        if (!stillAnimating && _animTimer.IsEnabled)
+        if (!stillAnimating && !_pendingRender && _animTimer.IsEnabled)
         {
             _animTimer.Stop();
         }
@@ -234,14 +273,13 @@ public sealed class OverlayCoordinator : IDisposable
         }
     }
 
-    public AppSettings CurrentSettingsSnapshot() => _settings.Clone();
-
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
 
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _displayRebuildTimer.Stop();
         _animTimer.Stop();
         _mouseHook.Dispose();
         _hotkeyService.Dispose();

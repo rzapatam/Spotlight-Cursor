@@ -1,8 +1,11 @@
+using System;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Interop;
+using SpotlightCursor.Native;
 using Wpf.Ui.Controls;
 
 namespace SpotlightCursor.UI;
@@ -38,20 +41,40 @@ public partial class MainWindow : FluentWindow
         Focus();
     }
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (PresentationSource.FromVisual(this) is HwndSource source)
+        {
+            source.AddHook(WndProc);
+        }
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == Win32Constants.WM_QUERYENDSESSION || msg == Win32Constants.WM_ENDSESSION)
+        {
+            _allowClose = true;
+        }
+        return IntPtr.Zero;
+    }
+
     protected override void OnClosing(CancelEventArgs e)
     {
         if (Keyboard.FocusedElement is System.Windows.Controls.TextBox focusedBox)
         {
             BindingOperations.GetBindingExpression(focusedBox, System.Windows.Controls.TextBox.TextProperty)?.UpdateSource();
         }
-        _viewModel.FlushSave();
 
         if (!_allowClose)
         {
+            _viewModel.FlushSave();
             e.Cancel = true;
             Hide();
             return;
         }
+
+        _viewModel.FlushSaveSync();
         base.OnClosing(e);
     }
 

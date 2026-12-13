@@ -10,10 +10,19 @@ public sealed record PresetDefinition(
 
 public static class PresetFactory
 {
+    public static class PresetNames
+    {
+        public const string Presentation = "Presentación";
+        public const string ExcelRing = "Anillo Excel / Código";
+        public const string DarkSpotlight = "Spotlight Oscuro";
+        public const string Laser = "Láser";
+        public const string SharedWindow = "Ventana Compartida";
+    }
+
     public static IReadOnlyList<PresetDefinition> Presets { get; } = new[]
     {
         new PresetDefinition(
-            "Presentación",
+            PresetNames.Presentation,
             "Halo amarillo cálido de alta visibilidad con ondas de clic",
             s =>
             {
@@ -31,7 +40,7 @@ public static class PresetFactory
                 s.SingleWindowCursorEnabled = false;
             }),
         new PresetDefinition(
-            "Anillo Excel / Código",
+            PresetNames.ExcelRing,
             "Contorno limpio sin relleno para leer celdas o código debajo",
             s =>
             {
@@ -49,7 +58,7 @@ public static class PresetFactory
                 s.SingleWindowCursorEnabled = false;
             }),
         new PresetDefinition(
-            "Spotlight Oscuro",
+            PresetNames.DarkSpotlight,
             "Oscurece el resto de la pantalla dejando un foco iluminado",
             s =>
             {
@@ -67,7 +76,7 @@ public static class PresetFactory
                 s.SingleWindowCursorEnabled = false;
             }),
         new PresetDefinition(
-            "Láser",
+            PresetNames.Laser,
             "Punto central rojo intenso con halo suave estilo puntero láser",
             s =>
             {
@@ -84,7 +93,7 @@ public static class PresetFactory
                 s.SingleWindowCursorEnabled = false;
             }),
         new PresetDefinition(
-            "Ventana Compartida",
+            PresetNames.SharedWindow,
             "Cursor del sistema con halo integrado para compartir una sola ventana",
             s =>
             {
@@ -144,7 +153,7 @@ public static class PresetFactory
     {
         settings.SavedProfiles.Clear();
         EnsureDefaultProfiles(settings);
-        if (settings.SavedProfiles.TryGetValue("Presentación", out var def))
+        if (settings.SavedProfiles.TryGetValue(PresetNames.Presentation, out var def))
         {
             def.ApplyTo(settings);
             settings.ActivePresetName = def.Name;

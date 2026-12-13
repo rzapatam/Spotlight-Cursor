@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Threading;
@@ -35,6 +36,10 @@ public sealed class GlobalMouseHookService : IDisposable
 
         IntPtr hMod = Win32Native.GetCurrentProcessModuleHandle();
         _hookHandle = Win32Native.SetWindowsHookEx(Win32Constants.WH_MOUSE_LL, _hookProc, hMod, 0);
+        if (_hookHandle == IntPtr.Zero)
+        {
+            Trace.WriteLine($"GlobalMouseHookService: SetWindowsHookEx(WH_MOUSE_LL) failed, Win32Error={Marshal.GetLastWin32Error()}");
+        }
 
         if (Win32Native.GetCursorPos(out var pt))
         {
@@ -55,49 +60,60 @@ public sealed class GlobalMouseHookService : IDisposable
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0)
+        try
         {
-            int msg = wParam.ToInt32();
-            if (msg == Win32Constants.WM_MOUSEMOVE ||
-                msg == Win32Constants.WM_LBUTTONDOWN ||
-                msg == Win32Constants.WM_RBUTTONDOWN)
+            if (nCode >= 0 && !_disposed && !_dispatcher.HasShutdownStarted && !_dispatcher.HasShutdownFinished)
             {
-                var hookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-                int x = hookStruct.pt.X;
-                int y = hookStruct.pt.Y;
-
-                Volatile.Write(ref _lastX, x);
-                Volatile.Write(ref _lastY, y);
-
-                if (Interlocked.Exchange(ref _movePending, 1) == 0)
+                int msg = wParam.ToInt32();
+                if (msg == Win32Constants.WM_MOUSEMOVE ||
+                    msg == Win32Constants.WM_LBUTTONDOWN ||
+                    msg == Win32Constants.WM_RBUTTONDOWN)
                 {
-                    _dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
-                    {
-                        Interlocked.Exchange(ref _movePending, 0);
-                        MouseMoved?.Invoke(Volatile.Read(ref _lastX), Volatile.Read(ref _lastY));
-                    });
-                }
+                    var hookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+                    int x = hookStruct.pt.X;
+                    int y = hookStruct.pt.Y;
 
-                if (msg == Win32Constants.WM_LBUTTONDOWN || msg == Win32Constants.WM_RBUTTONDOWN)
-                {
-                    var button = msg == Win32Constants.WM_LBUTTONDOWN
-                        ? MouseButtonKind.Left
-                        : MouseButtonKind.Right;
-                    _clickQueue.Enqueue((x, y, button));
+                    Volatile.Write(ref _lastX, x);
+                    Volatile.Write(ref _lastY, y);
 
-                    if (Interlocked.Exchange(ref _clickPending, 1) == 0)
+                    if (Interlocked.Exchange(ref _movePending, 1) == 0)
                     {
                         _dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
                         {
-                            Interlocked.Exchange(ref _clickPending, 0);
-                            while (_clickQueue.TryDequeue(out var click))
+                            Interlocked.Exchange(ref _movePending, 0);
+                            if (!_disposed)
                             {
-                                MouseClicked?.Invoke(click.X, click.Y, click.Button);
+                                MouseMoved?.Invoke(Volatile.Read(ref _lastX), Volatile.Read(ref _lastY));
                             }
                         });
                     }
+
+                    if (msg == Win32Constants.WM_LBUTTONDOWN || msg == Win32Constants.WM_RBUTTONDOWN)
+                    {
+                        var button = msg == Win32Constants.WM_LBUTTONDOWN
+                            ? MouseButtonKind.Left
+                            : MouseButtonKind.Right;
+                        _clickQueue.Enqueue((x, y, button));
+
+                        if (Interlocked.Exchange(ref _clickPending, 1) == 0)
+                        {
+                            _dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+                            {
+                                Interlocked.Exchange(ref _clickPending, 0);
+                                if (_disposed) return;
+                                while (_clickQueue.TryDequeue(out var click))
+                                {
+                                    MouseClicked?.Invoke(click.X, click.Y, click.Button);
+                                }
+                            });
+                        }
+                    }
                 }
             }
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"GlobalMouseHookService.HookCallback error: {ex.Message}");
         }
 
         return Win32Native.CallNextHookEx(_hookHandle, nCode, wParam, lParam);

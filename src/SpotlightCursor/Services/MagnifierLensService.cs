@@ -22,7 +22,6 @@ public sealed class MagnifierLensService : IDisposable
     private bool _disposed;
 
     public bool IsActive => _isVisible && _hwndHost != IntPtr.Zero && _hwndMag != IntPtr.Zero;
-    public IntPtr HostHandle => _hwndHost;
 
     public static bool SelfTestInitialize()
     {
@@ -31,9 +30,12 @@ public sealed class MagnifierLensService : IDisposable
         return true;
     }
 
-    public void Configure(bool enabled, int diameterPx, double zoom, IReadOnlyList<IntPtr> overlayHandles)
+    public bool Configure(bool enabled, int diameterPx, double zoom, IReadOnlyList<IntPtr> overlayHandles, int cursorX, int cursorY)
     {
-        if (_disposed) return;
+        if (_disposed) return false;
+
+        _lastCursorX = cursorX;
+        _lastCursorY = cursorY;
 
         int clampedDiameter = Math.Clamp(diameterPx, 160, 400);
         double clampedZoom = Math.Clamp(zoom, 1.5, 4.0);
@@ -41,12 +43,12 @@ public sealed class MagnifierLensService : IDisposable
         if (!enabled)
         {
             Hide();
-            return;
+            return true;
         }
 
         if (!EnsureCreated(clampedDiameter))
         {
-            return;
+            return false;
         }
 
         bool sizeChanged = _diameterPx != clampedDiameter;
@@ -60,9 +62,18 @@ public sealed class MagnifierLensService : IDisposable
         }
 
         var transform = MAGTRANSFORM.CreateScale((float)_zoom);
-        Win32Native.MagSetWindowTransform(_hwndMag, ref transform);
+        if (!Win32Native.MagSetWindowTransform(_hwndMag, ref transform))
+        {
+            Hide();
+            return false;
+        }
 
         UpdateFilterList(overlayHandles);
+
+        if (!UpdatePosition(_lastCursorX, _lastCursorY, forceEvenIfHidden: true))
+        {
+            return false;
+        }
 
         if (!_isVisible)
         {
@@ -70,7 +81,8 @@ public sealed class MagnifierLensService : IDisposable
             Win32Native.ShowWindow(_hwndHost, 4); // SW_SHOWNOACTIVATE
         }
 
-        UpdatePosition(_lastCursorX, _lastCursorY);
+        WindowStyleHelper.ReassertTopMost(_hwndHost);
+        return true;
     }
 
     public void UpdateFilterList(IReadOnlyList<IntPtr> overlayHandles)
@@ -90,11 +102,12 @@ public sealed class MagnifierLensService : IDisposable
             exclude.ToArray());
     }
 
-    public void UpdatePosition(int physicalX, int physicalY)
+    public bool UpdatePosition(int physicalX, int physicalY, bool forceEvenIfHidden = false)
     {
         _lastCursorX = physicalX;
         _lastCursorY = physicalY;
-        if (!IsActive) return;
+        if (!forceEvenIfHidden && !IsActive) return true;
+        if (_hwndHost == IntPtr.Zero || _hwndMag == IntPtr.Zero) return false;
 
         int half = _diameterPx / 2;
         int winX = physicalX - half;
@@ -113,13 +126,19 @@ public sealed class MagnifierLensService : IDisposable
             Bottom = physicalY - srcHalfH + srcH
         };
 
-        Win32Native.MagSetWindowSource(_hwndMag, sourceRect);
+        if (!Win32Native.MagSetWindowSource(_hwndMag, sourceRect))
+        {
+            Hide();
+            return false;
+        }
+
         Win32Native.InvalidateRect(_hwndMag, IntPtr.Zero, false);
         Win32Native.SetWindowPos(
             _hwndHost,
             IntPtr.Zero,
             winX, winY, _diameterPx, _diameterPx,
             Win32Constants.SWP_NOZORDER | Win32Constants.SWP_NOACTIVATE);
+        return true;
     }
 
     public void Hide()
@@ -151,7 +170,8 @@ public sealed class MagnifierLensService : IDisposable
                 hInstance = hInstance,
                 lpszClassName = HostClassName
             };
-            if (Win32Native.RegisterClassEx(ref wc) == 0)
+            if (Win32Native.RegisterClassEx(ref wc) == 0 &&
+                Marshal.GetLastWin32Error() != Win32Constants.ERROR_CLASS_ALREADY_EXISTS)
             {
                 return false;
             }

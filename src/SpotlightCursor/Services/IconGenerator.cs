@@ -41,16 +41,7 @@ public static class IconGenerator
             }
 
             float s = size / 32f;
-            var arrow = new[]
-            {
-                new PointF(12f * s, 9f * s),
-                new PointF(12f * s, 23f * s),
-                new PointF(15.5f * s, 19.7f * s),
-                new PointF(18.2f * s, 25f * s),
-                new PointF(20.6f * s, 23.8f * s),
-                new PointF(17.8f * s, 18.7f * s),
-                new PointF(22.5f * s, 18.7f * s)
-            };
+            var arrow = PointerGeometry.CreateDrawingArrow(12f * s, 9f * s, 0.70f * s);
             using var arrowBrush = new SolidBrush(Color.White);
             using var arrowPen = new Pen(Color.FromArgb(220, 15, 20, 30), Math.Max(1f, 1.2f * s))
             {

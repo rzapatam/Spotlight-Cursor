@@ -31,6 +31,15 @@ public partial class MonitorOverlayWindow : Window
         WindowStyleHelper.PositionTopMost(_hwnd, Monitor.Left, Monitor.Top, Monitor.Width, Monitor.Height);
     }
 
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        if (_hwnd != IntPtr.Zero)
+        {
+            WindowStyleHelper.PositionTopMost(_hwnd, Monitor.Left, Monitor.Top, Monitor.Width, Monitor.Height);
+        }
+    }
+
     public void ReassertTopMost()
     {
         if (_hwnd != IntPtr.Zero)
